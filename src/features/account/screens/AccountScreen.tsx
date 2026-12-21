@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+﻿import { useCallback, useState } from 'react';
 import { Linking, TextInput, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 
@@ -71,10 +71,10 @@ export function AccountScreen() {
   useFocusEffect(
     useCallback(() => {
       if (!configured) return undefined;
-      const task = requestAnimationFrame(() => {
+      const task = setTimeout(() => {
         void loadTikTok();
       });
-      return () => cancelAnimationFrame(task);
+      return () => clearTimeout(task);
     }, [configured, loadTikTok]),
   );
 
@@ -254,3 +254,4 @@ export function AccountScreen() {
     </Screen>
   );
 }
+

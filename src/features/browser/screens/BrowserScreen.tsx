@@ -1,6 +1,7 @@
+﻿import { Button, Card, Header, Screen, Text } from '@/shared/components';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Text as RNText, View } from 'react-native';
+import { BackHandler, TextInput, Text as RNText, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewProps } from 'react-native-webview';
 
@@ -21,11 +22,14 @@ import { DetectButton } from '../components/DetectButton';
 import { useMediaDetection } from '../hooks/useMediaDetection';
 import { SNIFFER_SCRIPT } from '../injected/sniffer.script';
 
-/** Navegador interno: WebView restringido a la plataforma + detección de video + descarga. */
+/** Navegador interno: WebView restringido a la plataforma + detecciÃ³n de video + descarga. */
 export function BrowserScreen() {
   const { platform: platformId, url: requestedUrl } = useLocalSearchParams();
   const platform = getPlatformById(String(platformId));
   if (!platform) return <Redirect href="/explore" />;
+  if (platform.id === 'tiktok') {
+    return <TikTokLinkScreen initialUrl={typeof requestedUrl === 'string' ? requestedUrl : ''} />;
+  }
   let initialUrl = platform.url;
   let invalidRequestedUrl = false;
   if (platform.id === 'tiktok' && typeof requestedUrl === 'string') {
@@ -65,7 +69,7 @@ function Browser({
     if (invalidRequestedUrl) showToast(TIKTOK_LINK_INVALID_MESSAGE, 'error');
   }, [invalidRequestedUrl]);
 
-  // Botón físico "atrás" de Android: retrocede en el navegador antes de cerrarlo.
+  // BotÃ³n fÃ­sico "atrÃ¡s" de Android: retrocede en el navegador antes de cerrarlo.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (nav.canGoBack) {
@@ -77,7 +81,7 @@ function Browser({
     return () => sub.remove();
   }, [nav.canGoBack]);
 
-  // En modo incógnito se limpia la caché al salir.
+  // En modo incÃ³gnito se limpia la cachÃ© al salir.
   useEffect(
     () => () => {
       if (incognito) webRef.current?.clearCache?.(true);
@@ -85,7 +89,7 @@ function Browser({
     [incognito],
   );
 
-  // Con el servicio real solo se descarga desde la página de UN video concreto: en el inicio o en un
+  // Con el servicio real solo se descarga desde la pÃ¡gina de UN video concreto: en el inicio o en un
   // feed no hay enlace al video que se ve, y los archivos "olfateados" suelen ser de otro video.
   const detected = detection.isVideoPage || (env.provider !== 'real' && detection.sniffedCount > 0);
   const modalActive = modalProps.sheet.visible && modalProps.sheet.status === 'loading';
@@ -98,7 +102,7 @@ function Browser({
     begin(detection.snapshot());
   }, [detected, begin, detection]);
 
-  // Guardia de navegación: solo https y dominios de la plataforma (bloquea intent://, file://, etc.).
+  // Guardia de navegaciÃ³n: solo https y dominios de la plataforma (bloquea intent://, file://, etc.).
   const onShouldStart = useCallback(
     (request) => {
       const tiktokVideoUrl =
@@ -115,7 +119,7 @@ function Browser({
       const isTikTokAppLink =
         platform.id === 'tiktok' && request.url.toLowerCase().startsWith('snssdk');
       if (!allowed && !isTikTokAppLink) {
-        showToast(`Navegación a ${platform.name} bloqueada por seguridad`, 'error');
+        showToast(`NavegaciÃ³n a ${platform.name} bloqueada por seguridad`, 'error');
       }
       return allowed;
     },
@@ -136,7 +140,7 @@ function Browser({
       const { statusCode, url } = event.nativeEvent;
       if (!isNavigationAllowed(url, platform)) return;
       setLoading((current) => ({ ...current, active: false }));
-      showToast(`${platform.name} respondió con error HTTP ${statusCode}`, 'error');
+      showToast(`${platform.name} respondiÃ³ con error HTTP ${statusCode}`, 'error');
     },
     [platform],
   );
@@ -163,7 +167,7 @@ function Browser({
         <View className="border-b border-cyan-300/30 bg-neutral-900 px-4 py-3">
           <RNText className="font-label-medium text-center text-sm text-white">
             Para abrir un video de TikTok en SaveClip, toca Compartir &gt; SaveClip o pega el
-            enlace. La descarga directa no está disponible.
+            enlace. La descarga directa no estÃ¡ disponible.
           </RNText>
         </View>
       ) : null}
@@ -181,8 +185,8 @@ function Browser({
           setLoading((current) => ({ ...current, active: false }));
           showToast(
             nativeEvent.didCrash
-              ? `El navegador de ${platform.name} se cerró inesperadamente. Toca recargar.`
-              : `El navegador de ${platform.name} se cerró. Toca recargar.`,
+              ? `El navegador de ${platform.name} se cerrÃ³ inesperadamente. Toca recargar.`
+              : `El navegador de ${platform.name} se cerrÃ³. Toca recargar.`,
             'error',
           );
         }}
@@ -196,10 +200,10 @@ function Browser({
         geolocationEnabled={false}
         incognito={incognito}
         cacheEnabled={!incognito}
-        // Detección
+        // DetecciÃ³n
         injectedJavaScriptBeforeContentLoaded={platform.sniffer ? SNIFFER_SCRIPT : undefined}
         onMessage={platform.sniffer ? detection.handleMessage : undefined}
-        // Estado de navegación
+        // Estado de navegaciÃ³n
         onNavigationStateChange={(s) => {
           setNav({ canGoBack: s.canGoBack, canGoForward: s.canGoForward, url: s.url });
           detection.handleNavigation(s);
@@ -228,7 +232,7 @@ function Browser({
         {platform.sniffer ? (
           <DetectButton
             state={modalActive ? 'detecting' : detected ? 'ready' : 'idle'}
-            badge={detected ? '✓' : null}
+            badge={detected ? 'âœ“' : null}
             onPress={onDetectPress}
           />
         ) : null}
@@ -236,5 +240,60 @@ function Browser({
 
       <DownloadFlowModals {...modalProps} />
     </View>
+  );
+}
+
+function TikTokLinkScreen({ initialUrl }: { initialUrl: string }) {
+  const [url, setUrl] = useState(initialUrl);
+  const { begin, modalProps } = useDownloadFlow();
+
+  const verify = () => {
+    const safeUrl = getTikTokIncomingUrl(url);
+
+    if (!safeUrl) {
+      showToast(TIKTOK_LINK_INVALID_MESSAGE, 'error');
+      return;
+    }
+
+    begin({ url: safeUrl, platform: 'tiktok' });
+  };
+
+  return (
+    <Screen scroll>
+      <Header title="TikTok" showBack />
+
+      <Card className="gap-4">
+        <Text variant="heading">Descargar desde TikTok</Text>
+
+        <Text tone="muted">
+          Copia el enlace de una publicación y verifica
+          los formatos disponibles.
+        </Text>
+
+        <TextInput
+          value={url}
+          onChangeText={setUrl}
+          placeholder="Pega el enlace de TikTok"
+          placeholderTextColor="#888888"
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          className="min-h-[52px] rounded-xl border border-outline px-4 text-content dark:border-outline-dark dark:text-content-dark"
+        />
+
+        <Button
+          label="Verificar enlace"
+          disabled={!url.trim()}
+          loading={modalProps.sheet.status === 'loading'}
+          onPress={verify}
+        />
+
+        <Text variant="caption" tone="muted">
+          Descarga únicamente contenido propio o autorizado.
+        </Text>
+      </Card>
+
+      <DownloadFlowModals {...modalProps} />
+    </Screen>
   );
 }
