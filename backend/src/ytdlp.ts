@@ -131,6 +131,36 @@ export function createInfoProvider(config: BackendConfig) {
         const out = await runCapture(config.ytdlpBin, args, { timeoutMs: config.resolveTimeoutMs });
         return JSON.parse(out) as YtdlpInfo;
       } catch (err) {
+        if (isYoutube && cookiesPath && err instanceof ApiError && err.code === 'RESOLVER_DOWN') {
+          const fallbackArgs = [
+            '-J',
+            '--no-playlist',
+            '--no-warnings',
+            '--no-config',
+            '--skip-download',
+            '--no-write-subs',
+            '--no-write-auto-subs',
+            '--force-ipv4',
+            '--cache-dir',
+            ytdlpCacheDir,
+            '--js-runtimes',
+            'node',
+            '--extractor-args',
+            'youtube:player_client=tv_embedded,android_vr',
+            '--socket-timeout',
+            '8',
+            '--',
+            targetUrl,
+          ];
+          try {
+            const out = await runCapture(config.ytdlpBin, fallbackArgs, {
+              timeoutMs: config.resolveTimeoutMs,
+            });
+            return JSON.parse(out) as YtdlpInfo;
+          } catch {
+            throw err;
+          }
+        }
         if (err instanceof ApiError) throw err;
         throw new ApiError('RESOLVER_DOWN');
       }
