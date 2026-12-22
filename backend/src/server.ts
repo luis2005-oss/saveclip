@@ -327,15 +327,21 @@ export function createFastifyApp(
     await limit(account.deviceId, clientIp(req));
     const body = asObject(req.body);
     const platform = parseMediaPlatform(body.platform);
-    const isOwnProxyDownload =
-      platform === 'TIKTOK' &&
-      body.tiktokGrant === undefined &&
-      typeof body.sourceUrl === 'string' &&
-      body.sourceUrl.startsWith(`${config.publicUrl}/download?`);
+    const isOwnProxyDownload = (() => {
+      if (platform !== 'TIKTOK' || body.tiktokGrant != null || typeof body.sourceUrl !== 'string') {
+        return false;
+      }
+      try {
+        const parsed = new URL(body.sourceUrl);
+        return parsed.pathname === '/download' && parsed.searchParams.has('t');
+      } catch {
+        return false;
+      }
+    })();
     if (
       platform === 'TIKTOK' &&
       !isOwnProxyDownload &&
-      (body.sourceUrl !== undefined || body.tiktokGrant !== undefined)
+      (body.sourceUrl !== undefined || body.tiktokGrant != null)
     ) {
       if (!isTikTokMediaUrl(body.sourceUrl)) throw new ApiError('UNAUTHORIZED');
       const grant = verifyTikTokDownloadGrant(body.tiktokGrant, config.appSecret);
