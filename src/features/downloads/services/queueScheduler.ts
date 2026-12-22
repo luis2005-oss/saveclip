@@ -146,7 +146,7 @@ export function createQueueScheduler() {
           height: item.height,
           bitrate: item.bitrate,
           sizeBytes: item.sizeBytes,
-          ...(item.platform === 'tiktok'
+          ...(item.platform === 'tiktok' && item.tiktokGrant
             ? { sourceUrl: item.sourceUrl, tiktokGrant: item.tiktokGrant }
             : {}),
         }),
