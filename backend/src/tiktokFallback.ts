@@ -73,16 +73,24 @@ interface TikwmResponse {
   };
 }
 
+function normalizeTikwmUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const trimmed = raw.trim();
+  const full = trimmed.startsWith('/') ? `https://www.tikwm.com${trimmed}` : trimmed;
+  return isSafeMediaUrl(full) ? full : null;
+}
+
 /** Convierte una respuesta de TikWM a un objeto YtdlpInfo compatible con buildResolveResponse. */
 export function tikwmToYtdlpInfo(payload: TikwmResponse): YtdlpInfo | null {
   if (!payload || payload.code !== 0 || !payload.data) return null;
   const d = payload.data;
   const formats: YtdlpFormat[] = [];
 
-  if (typeof d.hdplay === 'string' && isSafeMediaUrl(d.hdplay)) {
+  const hdUrl = normalizeTikwmUrl(d.hdplay);
+  if (hdUrl) {
     formats.push({
       format_id: 'tikwm-hd',
-      url: d.hdplay,
+      url: hdUrl,
       ext: 'mp4',
       height: 1080,
       width: 1080,
@@ -92,10 +100,11 @@ export function tikwmToYtdlpInfo(payload: TikwmResponse): YtdlpInfo | null {
     });
   }
 
-  if (typeof d.play === 'string' && isSafeMediaUrl(d.play)) {
+  const sdUrl = normalizeTikwmUrl(d.play);
+  if (sdUrl) {
     formats.push({
       format_id: 'tikwm-sd',
-      url: d.play,
+      url: sdUrl,
       ext: 'mp4',
       height: 720,
       width: 720,
@@ -105,12 +114,7 @@ export function tikwmToYtdlpInfo(payload: TikwmResponse): YtdlpInfo | null {
     });
   }
 
-  const musicUrl =
-    typeof d.music === 'string' && isSafeMediaUrl(d.music)
-      ? d.music
-      : typeof d.music_info?.play === 'string' && isSafeMediaUrl(d.music_info.play)
-        ? d.music_info.play
-        : null;
+  const musicUrl = normalizeTikwmUrl(d.music) ?? normalizeTikwmUrl(d.music_info?.play);
   if (musicUrl) {
     formats.push({
       format_id: 'tikwm-audio',
@@ -124,10 +128,11 @@ export function tikwmToYtdlpInfo(payload: TikwmResponse): YtdlpInfo | null {
 
   if (Array.isArray(d.images)) {
     d.images.forEach((img, index) => {
-      if (typeof img === 'string' && isSafeMediaUrl(img)) {
+      const imgUrl = normalizeTikwmUrl(img);
+      if (imgUrl) {
         formats.push({
           format_id: `tikwm-img-${index + 1}`,
-          url: img,
+          url: imgUrl,
           ext: 'jpg',
         });
       }
@@ -140,7 +145,7 @@ export function tikwmToYtdlpInfo(payload: TikwmResponse): YtdlpInfo | null {
     id: d.id !== undefined ? String(d.id) : 'tiktok',
     title: typeof d.title === 'string' && d.title.trim() ? d.title.trim() : 'Video de TikTok',
     duration: typeof d.duration === 'number' && d.duration > 0 ? d.duration : undefined,
-    thumbnail: typeof d.cover === 'string' && isSafeMediaUrl(d.cover) ? d.cover : undefined,
+    thumbnail: normalizeTikwmUrl(d.cover) ?? undefined,
     formats,
   };
 }
@@ -153,22 +158,27 @@ export async function resolveTikTokFallback(
   url: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<YtdlpInfo | null> {
-  const endpoint = `https://www.tikwm.com/api/?url=${encodeURIComponent(url)}&hd=1`;
+  const body = new URLSearchParams({ url, hd: '1' }).toString();
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const res = await fetchImpl(endpoint, {
-        method: 'GET',
+      const res = await fetchImpl('https://www.tikwm.com/api/', {
+        method: 'POST',
         headers: {
           Accept: 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded',
           'User-Agent': BROWSER_UA,
         },
+        body,
         signal: AbortSignal.timeout(8000),
       });
       if (res.status === 429 && attempt === 0) {
         await new Promise((r) => setTimeout(r, 1100));
         continue;
       }
-      if (!res.ok) return null;
+      if (!res.ok) {
+        console.warn('[tikwm] HTTP', res.status);
+        return null;
+      }
       const json = (await res.json()) as TikwmResponse;
       const parsed = tikwmToYtdlpInfo(json);
       if (parsed) return parsed;
@@ -176,6 +186,7 @@ export async function resolveTikTokFallback(
         await new Promise((r) => setTimeout(r, 1100));
         continue;
       }
+      console.warn('[tikwm] respuesta sin formatos:', json.code ?? 'unknown');
       return null;
     } catch {
       if (attempt === 0) continue;

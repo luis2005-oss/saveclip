@@ -216,14 +216,59 @@ function streamFfmpeg(
   });
 }
 
+function streamYtdlpStdout(
+  res: ServerResponse,
+  pageUrl: string,
+  formatId: string | undefined,
+  {
+    config,
+    sizeEstimate,
+    onFinish,
+  }: { config: BackendConfig; sizeEstimate: number | null; onFinish: () => void },
+) {
+  const selector =
+    formatId && !formatId.startsWith('tikwm-') ? formatId : 'b[ext=mp4]/b';
+  const args = [
+    '--no-playlist',
+    '--no-warnings',
+    '--no-config',
+    '--no-part',
+    '--quiet',
+    '--force-ipv4',
+    '-f',
+    selector,
+    '-o',
+    '-',
+    '--',
+    pageUrl,
+  ];
+  streamFfmpeg(
+    res,
+    args,
+    {
+      config: { ...config, ffmpegBin: config.ytdlpBin },
+      sizeEstimate,
+      onFinish,
+      mime: 'video/mp4',
+      filename: 'video.mp4',
+    },
+  );
+}
+
 async function streamDirectFetch(
   res: ServerResponse,
   video: StreamSelection['video'],
   {
     config,
     sizeEstimate,
+    pageUrl,
     onFinish,
-  }: { config: BackendConfig; sizeEstimate: number | null; onFinish: () => void },
+  }: {
+    config: BackendConfig;
+    sizeEstimate: number | null;
+    pageUrl?: string;
+    onFinish: () => void;
+  },
 ) {
   let finished = false;
   const done = () => {
@@ -233,11 +278,12 @@ async function streamDirectFetch(
   };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.streamTimeoutMs);
-  res.on('close', () => {
+  const onResClose = () => {
     controller.abort();
     clearTimeout(timer);
     done();
-  });
+  };
+  res.on('close', onResClose);
 
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(video.http_headers ?? {})) {
@@ -253,6 +299,13 @@ async function streamDirectFetch(
       signal: controller.signal,
     });
     if (!upstream.ok || !upstream.body) {
+      console.warn('[stream] direct fetch failed:', upstream.status);
+      if (pageUrl && !res.headersSent) {
+        clearTimeout(timer);
+        res.off('close', onResClose);
+        streamYtdlpStdout(res, pageUrl, video.format_id, { config, sizeEstimate, onFinish });
+        return;
+      }
       throw new ApiError('RESOLVER_DOWN');
     }
     const contentLength = upstream.headers.get('content-length');
@@ -318,8 +371,14 @@ export function streamMerged(
   {
     config,
     sizeEstimate,
+    pageUrl,
     onFinish,
-  }: { config: BackendConfig; sizeEstimate: number | null; onFinish: () => void },
+  }: {
+    config: BackendConfig;
+    sizeEstimate: number | null;
+    pageUrl?: string;
+    onFinish: () => void;
+  },
 ) {
   const formats = selection.audio ? [selection.video, selection.audio] : [selection.video];
   for (const f of formats) {
@@ -329,7 +388,7 @@ export function streamMerged(
     }
   }
   if (!selection.audio && (selection.video.ext ?? 'mp4').toLowerCase() === 'mp4') {
-    void streamDirectFetch(res, selection.video, { config, sizeEstimate, onFinish });
+    void streamDirectFetch(res, selection.video, { config, sizeEstimate, pageUrl, onFinish });
     return;
   }
   streamFfmpeg(res, buildFfmpegArgs(selection, { maxBytes: config.maxFileBytes }), {

@@ -478,6 +478,7 @@ export function createFastifyApp(
     streamMerged(reply.raw, selection, {
       config,
       sizeEstimate: size,
+      pageUrl,
       onFinish: () => (activeStreams -= 1),
     });
   });
