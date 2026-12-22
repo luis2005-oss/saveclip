@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { ApiError, mapYtdlpError } from './errors.ts';
 import type { BackendConfig, YtdlpInfo } from './types.ts';
@@ -61,30 +64,40 @@ export function createInfoProvider(config: BackendConfig) {
   const inflight = new Map<string, Promise<YtdlpInfo>>();
   let active = 0;
 
+  let cookiesPath: string | null = null;
+  const rawCookiesB64 = (process.env.YTDLP_COOKIES_BASE64 ?? '').trim();
+  if (rawCookiesB64) {
+    try {
+      const target = join(tmpdir(), 'saveclip-ytdlp-cookies.txt');
+      writeFileSync(target, Buffer.from(rawCookiesB64, 'base64'), { mode: 0o600 });
+      cookiesPath = target;
+    } catch {
+      console.warn('[yt-dlp] no se pudieron escribir las cookies desde YTDLP_COOKIES_BASE64');
+    }
+  }
+
   async function fetchInfo(url: string): Promise<YtdlpInfo> {
     if (active >= config.maxConcurrentResolves)
       throw new ApiError('RATE_LIMITED', 'El servidor está ocupado. Inténtalo en unos segundos.');
     active += 1;
     try {
-      const out = await runCapture(
-        config.ytdlpBin,
-        [
-          '-J',
-          '--no-playlist',
-          '--no-warnings',
-          '--no-config',
-          '--no-cache-dir',
-          '--concurrent-fragments',
-          '4',
-          '--extractor-args',
-          'youtube:player_client=android,ios',
-          '--socket-timeout',
-          '15',
-          '--',
-          url,
-        ],
-        { timeoutMs: config.resolveTimeoutMs },
-      );
+      const args = [
+        '-J',
+        '--no-playlist',
+        '--no-warnings',
+        '--no-config',
+        '--no-cache-dir',
+        '--concurrent-fragments',
+        '4',
+        '--extractor-args',
+        'youtube:player_client=android,ios',
+        '--socket-timeout',
+        '15',
+        ...(cookiesPath ? ['--cookies', cookiesPath] : []),
+        '--',
+        url,
+      ];
+      const out = await runCapture(config.ytdlpBin, args, { timeoutMs: config.resolveTimeoutMs });
       try {
         return JSON.parse(out) as YtdlpInfo;
       } catch {
