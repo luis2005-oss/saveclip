@@ -1,6 +1,6 @@
-﻿import { useCallback, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Linking, TextInput, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 
 import { toAppError, userMessage } from '@/core/api/errors';
 import {
@@ -17,13 +17,16 @@ import type {
 } from '@/core/api/tiktokPortability';
 import { env } from '@/core/config/env';
 import { useAccountStore } from '@/features/account/account.store';
+import { useSessionStore } from '@/features/auth/session.store';
 import { useStartDownload } from '@/features/downloads/hooks/useStartDownload';
 import { PermissionGate } from '@/features/downloads/components/PermissionGate';
 import { Button, Card, Header, Screen, Text } from '@/shared/components';
 import { useTheme } from '@/shared/theme';
 
 export function AccountScreen() {
+  const router = useRouter();
   const account = useAccountStore();
+  const session = useSessionStore();
   const { colors } = useTheme();
   const { start, gateProps } = useStartDownload();
   const [email, setEmail] = useState('');
@@ -134,6 +137,48 @@ export function AccountScreen() {
   return (
     <Screen scroll>
       <Header title="Cuenta" showBack />
+      <Card className="mb-4 gap-4">
+        <Text variant="heading">Tu perfil y plan</Text>
+        {session.status === 'authenticated' && session.user ? (
+          <>
+            <Text>{session.user.email}</Text>
+            <Text variant="caption" tone="muted">
+              Plan actual: {session.user.role}
+              {session.user.premiumUntil
+                ? ` · Vence el ${new Date(session.user.premiumUntil).toLocaleDateString('es-PE')}`
+                : ''}
+            </Text>
+            {session.user.role === 'FREE' ? (
+              <Button label="Hazte Premium" onPress={() => router.push('/premium')} />
+            ) : null}
+            <Button
+              label="Cerrar sesión"
+              variant="outlined"
+              loading={session.busy}
+              onPress={() => void session.logout()}
+            />
+            <Button
+              label="Cerrar todas las sesiones"
+              variant="outlined"
+              loading={session.busy}
+              onPress={() => void session.logoutAll()}
+            />
+          </>
+        ) : (
+          <>
+            <Text variant="caption" tone="muted">
+              Estás usando SaveClip en modo invitado (Plan Free, hasta 720p).
+            </Text>
+            <Button label="Iniciar sesión" onPress={() => router.push('/(auth)/login')} />
+            <Button
+              label="Crear cuenta gratis"
+              variant="outlined"
+              onPress={() => router.push('/(auth)/register')}
+            />
+            <Button label="Hazte Premium" variant="secondary" onPress={() => router.push('/premium')} />
+          </>
+        )}
+      </Card>
       {configured ? (
         <Card className="mb-4 gap-4">
           <Text variant="heading">Exportar tus videos de TikTok</Text>

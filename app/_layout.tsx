@@ -18,6 +18,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { useStoreHydrated } from '@/core/storage';
 import { useAccountStore } from '@/features/account/account.store';
+import { useSessionStore } from '@/features/auth/session.store';
 import { downloadEngine, useQueueStore } from '@/features/downloads';
 import { useHistoryStore } from '@/features/history';
 import { useOnboardingStore } from '@/features/onboarding';
@@ -42,7 +43,10 @@ export default function RootLayout() {
   const queueReady = useStoreHydrated(useQueueStore);
   const historyReady = useStoreHydrated(useHistoryStore);
   const loadAccount = useAccountStore((s) => s.load);
-  const ready = fontsLoaded && settingsReady && onboardingReady && queueReady && historyReady;
+  const bootstrapSession = useSessionStore((s) => s.bootstrap);
+  const sessionStatus = useSessionStore((s) => s.status);
+  const storesReady = fontsLoaded && settingsReady && onboardingReady && queueReady && historyReady;
+  const ready = storesReady && sessionStatus !== 'loading';
 
   // Aplica la preferencia de tema guardada (system | light | dark).
   const themeMode = useSettingsStore((s) => s.themeMode);
@@ -50,6 +54,11 @@ export default function RootLayout() {
   useEffect(() => {
     setColorScheme(themeMode);
   }, [themeMode, setColorScheme]);
+
+  useEffect(() => {
+    if (!storesReady) return;
+    void bootstrapSession();
+  }, [storesReady, bootstrapSession]);
 
   useEffect(() => {
     if (!ready) return;

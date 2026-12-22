@@ -1,30 +1,43 @@
-import { createServer } from 'node:http';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import compress from '@fastify/compress';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import Fastify from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { createHmac } from 'node:crypto';
+import type { Server } from 'node:http';
 import { pathToFileURL } from 'node:url';
-import { gzipSync } from 'node:zlib';
+import { ZodError } from 'zod';
 
 import { hostOf, platformOf, validatePageUrl } from './allowlist.ts';
+import { createAuthService } from './auth/authService.ts';
+import { createAuthRateLimiter } from './auth/rateLimit.ts';
 import { loadConfig } from './config.ts';
-import { ApiError } from './errors.ts';
 import { persistence, prisma } from './database.ts';
-import { hashPassword, verifyPassword } from './password.ts';
+import { createEmailProvider } from './email.ts';
+import { ApiError } from './errors.ts';
 import {
   availableHeights,
   buildResolveResponse,
   selectAudioStream,
   selectStreams,
 } from './formats.ts';
+import { authenticateRequest } from './middleware/authGuard.ts';
+import { hashPassword, verifyPassword } from './password.ts';
+import type { DevicePlatform, MediaPlatform, Persistence } from './persistence.ts';
 import {
   assertAudioAllowed,
   assertPlatformAllowed,
   assertVideoAllowed,
   entitlementsForRole,
+  resolveEffectiveRole,
 } from './plans.ts';
-import type { Account, DevicePlatform, MediaPlatform, Persistence } from './persistence.ts';
+import { registerAuthRoutes } from './routes/authRoutes.ts';
+import { registerAdminRoutes } from './routes/adminRoutes.ts';
+import { registerPaymentRoutes } from './routes/paymentRoutes.ts';
+import { ManualPaymentProvider } from './payments/paymentProvider.ts';
+import { createPaymentService } from './payments/paymentService.ts';
+import { createReceiptStorage } from './payments/receiptStorage.ts';
 import { streamAudio, streamMerged } from './stream.ts';
-import { signToken, verifyToken } from './token.ts';
-import { createInfoProvider } from './ytdlp.ts';
 import {
   createTikTokPortability,
   hashTikTokDownloadUrl,
@@ -32,72 +45,15 @@ import {
   TIKTOK_APP_CALLBACK_URI,
   verifyTikTokDownloadGrant,
 } from './tiktok.ts';
+import { signToken, verifyToken } from './token.ts';
 import type { BackendConfig } from './types.ts';
+import { createInfoProvider } from './ytdlp.ts';
 
-const SECURITY_HEADERS = {
-  'Cache-Control': 'no-store',
-  'X-Content-Type-Options': 'nosniff',
-  'Content-Security-Policy': "default-src 'none'",
-  'Referrer-Policy': 'no-referrer',
+let dummyHashPromise: Promise<string> | null = null;
+const getDummyHash = () => {
+  if (!dummyHashPromise) dummyHashPromise = hashPassword('invalid-login-password');
+  return dummyHashPromise;
 };
-const DUMMY_PASSWORD_HASH = hashPassword('invalid-login-password');
-
-const JSON_GZIP_MIN_BYTES = 512;
-
-function sendJson(res: ServerResponse, status: number, body: unknown, req?: IncomingMessage) {
-  const payload = Buffer.from(JSON.stringify(body), 'utf8');
-  const acceptsGzip = /\bgzip\b/i.test(String(req?.headers['accept-encoding'] ?? ''));
-  if (acceptsGzip && payload.length >= JSON_GZIP_MIN_BYTES) {
-    const compressed = gzipSync(payload);
-    res.writeHead(status, {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Content-Encoding': 'gzip',
-      Vary: 'Accept-Encoding',
-      ...SECURITY_HEADERS,
-    });
-    res.end(compressed);
-    return;
-  }
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_HEADERS });
-  res.end(payload);
-}
-
-const sendError = (res: ServerResponse, error: unknown) => {
-  const e = error instanceof ApiError ? error : new ApiError('RESOLVER_DOWN');
-  if (e.code === 'PAYLOAD_TOO_LARGE') {
-    // Responder 413 y cortar la conexión: no se sigue leyendo un cuerpo que ya sabemos que es excesivo.
-    res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8', Connection: 'close', ...SECURITY_HEADERS });
-    res.end(JSON.stringify({ error: { code: e.code, message: e.message } }), () => res.socket?.destroy());
-    return;
-  }
-  sendJson(res, e.status, { error: { code: e.code, message: e.message } });
-};
-
-/** Lee el cuerpo con tope de tamaño (4 KB): /resolve solo recibe { url }. */
-function readJson(req: IncomingMessage, limit = 4096): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > limit) {
-        req.removeAllListeners('data');
-        req.pause();
-        reject(new ApiError('PAYLOAD_TOO_LARGE'));
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on('end', () => {
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-      } catch {
-        reject(new ApiError('INVALID_URL'));
-      }
-    });
-    req.on('error', () => reject(new ApiError('INVALID_URL')));
-  });
-}
 
 function createRateLimiter(config: BackendConfig, store: Persistence) {
   const windowStart = () => new Date(Math.floor(Date.now() / 60_000) * 60_000);
@@ -113,15 +69,10 @@ function createRateLimiter(config: BackendConfig, store: Persistence) {
   };
 }
 
-function bearerToken(req: IncomingMessage) {
+function bearerUuid(req: FastifyRequest) {
   const match = /^Bearer ([0-9a-f-]{36})$/i.exec(String(req.headers.authorization ?? ''));
   if (!match) throw new ApiError('UNAUTHORIZED');
-  return match[1];
-}
-
-function isAccountActive(account: Account) {
-  if (account.status !== 'ACTIVE') throw new ApiError('ACCOUNT_SUSPENDED');
-  return account;
+  return match[1]!;
 }
 
 function parseDevicePlatform(value: unknown): DevicePlatform {
@@ -144,24 +95,98 @@ function asObject(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-export function createApp(config: BackendConfig = loadConfig(), store: Persistence = persistence) {
+export function createFastifyApp(
+  config: BackendConfig = loadConfig(),
+  store: Persistence = persistence,
+): FastifyInstance {
+  const app = Fastify({
+    logger: false,
+    bodyLimit: 16 * 1024,
+    keepAliveTimeout: 65_000,
+    requestTimeout: 0,
+  });
+  app.server.headersTimeout = 66_000;
+
   const getInfo = createInfoProvider(config);
   const tiktok = createTikTokPortability(config, store);
   const limit = createRateLimiter(config, store);
+  const authLimiter = createAuthRateLimiter(config.appSecret);
+  const emailProvider = createEmailProvider({
+    provider: config.emailProvider,
+    resendApiKey: config.resendApiKey,
+    from: config.emailFrom,
+    appUrl: config.appPublicUrl,
+  });
+  const authService = createAuthService({ config, store, emailProvider, authLimiter });
+  const paymentProvider = new ManualPaymentProvider(process.env);
+  const receiptStorage = createReceiptStorage(process.env, config.appSecret, config.publicUrl);
+  const paymentService = createPaymentService({
+    store,
+    provider: paymentProvider,
+    storage: receiptStorage,
+  });
   let activeStreams = 0;
 
-  const clientIp = (req: IncomingMessage) => (config.clientIpHeader && req.headers[config.clientIpHeader]?.toString().split(',')[0].trim()) || req.socket.remoteAddress || 'unknown';
+  const clientIp = (req: FastifyRequest) =>
+    (config.clientIpHeader && req.headers[config.clientIpHeader]?.toString().split(',')[0]?.trim()) ||
+    req.ip ||
+    'unknown';
 
-  async function requireAccount(req: IncomingMessage) {
-    const account = await store.authenticate(bearerToken(req));
-    if (!account) throw new ApiError('UNAUTHORIZED');
-    return isAccountActive(account);
-  }
+  app.register(helmet, {
+    contentSecurityPolicy: { directives: { defaultSrc: ["'none'"] } },
+    referrerPolicy: { policy: 'no-referrer' },
+  });
+  app.register(cors, {
+    origin: config.corsOrigins.length > 0 ? config.corsOrigins : false,
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Client'],
+  });
+  app.register(compress, { global: true, threshold: 512 });
 
-  async function handleRegisterDevice(req: IncomingMessage, res: ServerResponse) {
+  // Log mínimo: método, ruta (sin query ni tokens) y estado. Nunca enlaces, contraseñas ni IPs.
+  app.addHook('onResponse', async (req, reply) => {
+    const pathname = req.url.split('?')[0];
+    console.log(`${req.method} ${pathname} ${reply.statusCode} ${Math.round(reply.elapsedTime)}ms`);
+  });
+
+  app.addHook('onSend', async (_req, reply, payload) => {
+    reply.header('Cache-Control', 'no-store');
+    return payload;
+  });
+
+  app.setErrorHandler((error, _req, reply) => {
+    if (error instanceof ZodError) {
+      const first = error.issues[0]?.message ?? 'Datos inválidos.';
+      return reply.code(400).send({ error: { code: 'INVALID_URL', message: first } });
+    }
+    const statusCode = (error as { statusCode?: number }).statusCode;
+    const code = (error as { code?: string }).code;
+    if (statusCode === 413 || code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+      const e = new ApiError('PAYLOAD_TOO_LARGE');
+      return reply.code(413).send({ error: { code: e.code, message: e.message } });
+    }
+    if (statusCode === 400 || statusCode === 415 || code?.startsWith('FST_ERR_CTP_')) {
+      const e = new ApiError('INVALID_URL');
+      return reply.code(400).send({ error: { code: e.code, message: e.message } });
+    }
+    const e = error instanceof ApiError ? error : new ApiError('RESOLVER_DOWN');
+    return reply.code(e.status).send({ error: { code: e.code, message: e.message } });
+  });
+
+  app.setNotFoundHandler((_req, reply) => {
+    const e = new ApiError('NOT_AVAILABLE', 'Ruta no encontrada.');
+    return reply.code(404).send({ error: { code: e.code, message: e.message } });
+  });
+
+  registerAuthRoutes(app, { config, store, authService, clientIp });
+  registerPaymentRoutes(app, { config, store, paymentService, receiptStorage });
+  registerAdminRoutes(app, { config, store, paymentService, authLimiter, clientIp });
+
+  app.get('/health', async () => ({ ok: true, uptime: Math.round(process.uptime()) }));
+
+  app.post('/devices/register', async (req, reply) => {
     await limit(null, clientIp(req));
-    if (!String(req.headers['content-type'] ?? '').includes('application/json')) throw new ApiError('INVALID_URL');
-    const body = asObject(await readJson(req));
+    const body = asObject(req.body);
     const installationId = body.installationId;
     if (typeof installationId !== 'string' || !/^[0-9a-f-]{36}$/i.test(installationId)) {
       throw new ApiError('INVALID_URL');
@@ -170,20 +195,23 @@ export function createApp(config: BackendConfig = loadConfig(), store: Persisten
       typeof body.appVersion === 'string' && body.appVersion.length <= 32
         ? body.appVersion
         : 'unknown';
-    const account = isAccountActive(
-      await store.registerDevice({
-        installationId,
-        appVersion,
-        platform: parseDevicePlatform(body.platform),
-      }),
-    );
-    sendJson(res, 201, { ...account, entitlements: entitlementsForRole(account.role, config) });
-  }
+    const account = await store.registerDevice({
+      installationId,
+      appVersion,
+      platform: parseDevicePlatform(body.platform),
+    });
+    if (account.status !== 'ACTIVE') throw new ApiError('ACCOUNT_SUSPENDED');
+    const plansConfig = await store.getPlansConfig();
+    return reply.code(201).send({
+      ...account,
+      entitlements: entitlementsForRole(account.role, config, plansConfig, account.premiumUntil),
+    });
+  });
 
-  async function handleLogin(req: IncomingMessage, res: ServerResponse) {
+  // Compatibilidad con acceso admin por dispositivo (legacy)
+  app.post('/auth/login', async (req, reply) => {
     await limit(null, clientIp(req));
-    if (!String(req.headers['content-type'] ?? '').includes('application/json')) throw new ApiError('INVALID_URL');
-    const body = asObject(await readJson(req));
+    const body = asObject(req.body);
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
     const installationId = body.installationId;
@@ -199,8 +227,8 @@ export function createApp(config: BackendConfig = loadConfig(), store: Persisten
     }
 
     const user = await store.findUserForLogin(email);
-    const passwordMatches = verifyPassword(password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
-    if (!user || user.role !== 'ADMIN' || !passwordMatches) {
+    const { valid } = await verifyPassword(password, user?.passwordHash ?? (await getDummyHash()));
+    if (!user || user.role !== 'ADMIN' || !valid) {
       throw new ApiError('UNAUTHORIZED', 'Correo o contraseña incorrectos.');
     }
     if (user.status !== 'ACTIVE') throw new ApiError('ACCOUNT_SUSPENDED');
@@ -214,46 +242,55 @@ export function createApp(config: BackendConfig = loadConfig(), store: Persisten
       platform: parseDevicePlatform(body.platform),
       userId: user.userId,
     });
-    sendJson(res, 200, { ...account, entitlements: entitlementsForRole(account.role, config) });
-  }
+    const plansConfig = await store.getPlansConfig();
+    return reply.code(200).send({
+      ...account,
+      entitlements: entitlementsForRole(account.role, config, plansConfig, account.premiumUntil),
+    });
+  });
 
-  async function handleLogout(req: IncomingMessage, res: ServerResponse) {
-    const installationId = bearerToken(req);
-    const account = await requireAccount(req);
+  app.post('/auth/logout', async (req, reply) => {
+    const installationId = bearerUuid(req);
+    const account = await authenticateRequest(req, { config, store });
     if (account.role !== 'ADMIN') throw new ApiError('UNAUTHORIZED');
     await limit(account.deviceId, clientIp(req));
     const loggedOut = await store.logoutDevice(installationId);
     if (!loggedOut) throw new ApiError('UNAUTHORIZED');
-    sendJson(res, 200, { ...loggedOut, entitlements: entitlementsForRole(loggedOut.role, config) });
-  }
-
-  async function handleMe(req: IncomingMessage, res: ServerResponse) {
-    const account = await requireAccount(req);
-    await limit(account.deviceId, clientIp(req));
-    sendJson(res, 200, {
-      ...account,
-      entitlements: entitlementsForRole(account.role, config),
+    const plansConfig = await store.getPlansConfig();
+    return reply.code(200).send({
+      ...loggedOut,
+      entitlements: entitlementsForRole(loggedOut.role, config, plansConfig, loggedOut.premiumUntil),
     });
-  }
+  });
 
-  async function handleResolve(req: IncomingMessage, res: ServerResponse) {
-    const account = await requireAccount(req);
+  app.get('/me', async (req) => {
+    const account = await authenticateRequest(req, { config, store });
     await limit(account.deviceId, clientIp(req));
-    if (!String(req.headers['content-type'] ?? '').includes('application/json')) throw new ApiError('INVALID_URL');
-    const body = asObject(await readJson(req));
+    const plansConfig = await store.getPlansConfig();
+    return {
+      ...account,
+      entitlements: entitlementsForRole(account.role, config, plansConfig, account.premiumUntil),
+    };
+  });
+
+  const handleResolve = async (req: FastifyRequest, reply: import('fastify').FastifyReply) => {
+    const account = await authenticateRequest(req, { config, store });
+    await limit(account.deviceId, clientIp(req));
+    const body = asObject(req.body);
     const { url: pageUrl } = validatePageUrl(body.url);
     const platform = platformOf(hostOf(pageUrl));
     if (!platform) throw new ApiError('UNSUPPORTED_PLATFORM');
     if (platform === 'tiktok') {
-      assertPlatformAllowed(account.role, platform);
+      assertPlatformAllowed(account.effectiveRole, platform);
       throw new ApiError(
         'NOT_AVAILABLE',
         'Para descargar tus publicaciones, conecta tu cuenta y solicita una exportación oficial de TikTok.',
       );
     }
-    assertPlatformAllowed(account.role, platform);
+    assertPlatformAllowed(account.effectiveRole, platform);
 
-    const jobId = await store.createJob(account.deviceId);
+    const jobId =
+      account.authType === 'device' ? await store.createJob(account.deviceId) : null;
     try {
       let info;
       try {
@@ -262,14 +299,16 @@ export function createApp(config: BackendConfig = loadConfig(), store: Persisten
         const code = error instanceof ApiError ? error.code : 'RESOLVER_DOWN';
         const day = new Date();
         day.setUTCHours(0, 0, 0, 0);
-        await store.recordProviderError(
-          config.extractorVersion,
-          code,
-          day,
-        );
+        await store.recordProviderError(config.extractorVersion, code, day);
         throw error;
       }
-      const entitlements = entitlementsForRole(account.role, config);
+      const plansConfig = await store.getPlansConfig();
+      const entitlements = entitlementsForRole(
+        account.role,
+        config,
+        plansConfig,
+        account.premiumUntil,
+      );
       const response = buildResolveResponse(info, {
         pageUrl,
         config,
@@ -278,20 +317,22 @@ export function createApp(config: BackendConfig = loadConfig(), store: Persisten
         maxVideoHeight: entitlements.maxVideoHeight,
         maxAudioBitrate: entitlements.maxAudioBitrate,
       });
-      await store.finishJob(jobId, 'SUCCEEDED');
-      sendJson(res, 200, response, req);
+      if (jobId) await store.finishJob(jobId, 'SUCCEEDED');
+      return reply.code(200).send(response);
     } catch (error) {
       const code = error instanceof ApiError ? error.code : 'RESOLVER_DOWN';
-      await store.finishJob(jobId, 'FAILED', code);
+      if (jobId) await store.finishJob(jobId, 'FAILED', code);
       throw error;
     }
-  }
+  };
 
-  async function handleCreateDownload(req: IncomingMessage, res: ServerResponse) {
-    const account = await requireAccount(req);
+  app.post('/resolve', { bodyLimit: 4096 }, handleResolve);
+  app.post('/v1/resolve', { bodyLimit: 4096 }, handleResolve);
+
+  app.post('/downloads', async (req, reply) => {
+    const account = await authenticateRequest(req, { config, store });
     await limit(account.deviceId, clientIp(req));
-    if (!String(req.headers['content-type'] ?? '').includes('application/json')) throw new ApiError('INVALID_URL');
-    const body = asObject(await readJson(req, 16 * 1024));
+    const body = asObject(req.body);
     const platform = parseMediaPlatform(body.platform);
     if (platform === 'TIKTOK') {
       if (!isTikTokMediaUrl(body.sourceUrl)) throw new ApiError('UNAUTHORIZED');
@@ -304,9 +345,10 @@ export function createApp(config: BackendConfig = loadConfig(), store: Persisten
         throw new ApiError('UNAUTHORIZED');
       }
     } else {
-      assertPlatformAllowed(account.role, platform.toLowerCase());
+      assertPlatformAllowed(account.effectiveRole, platform.toLowerCase());
     }
 
+    const plansConfig = await store.getPlansConfig();
     const mediaType = body.mediaType === 'audio' ? 'audio' : 'video';
     const height =
       typeof body.height === 'number' && Number.isInteger(body.height) ? body.height : null;
@@ -318,8 +360,12 @@ export function createApp(config: BackendConfig = loadConfig(), store: Persisten
       body.sizeBytes >= 0
         ? BigInt(body.sizeBytes)
         : null;
-    if (mediaType === 'video' && height !== null) assertVideoAllowed(account.role, height, config);
-    if (mediaType === 'audio' && bitrate !== null) assertAudioAllowed(account.role, bitrate, config);
+    if (mediaType === 'video' && height !== null) {
+      assertVideoAllowed(account.effectiveRole, height, config, plansConfig);
+    }
+    if (mediaType === 'audio' && bitrate !== null) {
+      assertAudioAllowed(account.effectiveRole, bitrate, config, plansConfig);
+    }
 
     const created = await store.createDownload({
       userId: account.userId,
@@ -328,14 +374,17 @@ export function createApp(config: BackendConfig = loadConfig(), store: Persisten
       height: mediaType === 'video' ? height : null,
       sizeBytes,
     });
-    sendJson(res, 201, created);
-  }
+    return reply.code(201).send(created);
+  });
 
-  async function handleFinishDownload(req: IncomingMessage, res: ServerResponse, downloadId: string) {
-    const account = await requireAccount(req);
+  app.patch('/downloads/:id', async (req, reply) => {
+    const account = await authenticateRequest(req, { config, store });
     await limit(account.deviceId, clientIp(req));
-    if (!String(req.headers['content-type'] ?? '').includes('application/json')) throw new ApiError('INVALID_URL');
-    const body = asObject(await readJson(req));
+    const downloadId = (req.params as { id: string }).id;
+    if (!/^[0-9a-f-]{36}$/i.test(downloadId)) {
+      throw new ApiError('NOT_AVAILABLE', 'Ruta no encontrada.');
+    }
+    const body = asObject(req.body);
     if (body.status !== 'COMPLETED' && body.status !== 'FAILED') throw new ApiError('INVALID_URL');
     const sizeBytes =
       typeof body.sizeBytes === 'number' &&
@@ -355,27 +404,35 @@ export function createApp(config: BackendConfig = loadConfig(), store: Persisten
       errorCode,
     });
     if (!updated) throw new ApiError('NOT_AVAILABLE');
-    sendJson(res, 200, { ok: true });
-  }
+    return reply.code(200).send({ ok: true });
+  });
 
-  async function handleDownload(req: IncomingMessage, res: ServerResponse, query: URLSearchParams) {
-    const payload = verifyToken(query.get('t'), config.appSecret);
-    const { url: pageUrl } = validatePageUrl(payload.u); // el token está firmado, pero se revalida igual
+  app.get('/download', async (req, reply) => {
+    const query = req.query as Record<string, string | undefined>;
+    const payload = verifyToken(query.t ?? null, config.appSecret);
+    const { url: pageUrl } = validatePageUrl(payload.u);
     const platform = platformOf(hostOf(pageUrl));
     if (!platform || payload.p !== platform) throw new ApiError('INVALID_TOKEN');
-    if (platform === 'tiktok')
+    if (platform === 'tiktok') {
       throw new ApiError('NOT_AVAILABLE', 'TikTok solo admite descargas desde tu exportación oficial.');
+    }
     const account = await store.getAccount(payload.uid);
     if (!account) throw new ApiError('UNAUTHORIZED');
-    isAccountActive({ ...account, deviceId: payload.did });
+    if (account.status !== 'ACTIVE') throw new ApiError('ACCOUNT_SUSPENDED');
+
+    const effectiveRole = resolveEffectiveRole(account.role, account.premiumUntil);
+    const plansConfig = await store.getPlansConfig();
+
     await limit(payload.did, clientIp(req));
-    assertPlatformAllowed(account.role, platform);
+    assertPlatformAllowed(effectiveRole, platform);
     if (payload.mediaType === 'audio') {
-      assertAudioAllowed(account.role, payload.bitrate ?? 0, config);
+      assertAudioAllowed(effectiveRole, payload.bitrate ?? 0, config, plansConfig);
     } else {
-      assertVideoAllowed(account.role, payload.h ?? 0, config);
+      assertVideoAllowed(effectiveRole, payload.h ?? 0, config, plansConfig);
     }
-    if (activeStreams >= config.maxConcurrentStreams) throw new ApiError('RATE_LIMITED', 'Hay demasiadas descargas en curso. Inténtalo en un momento.');
+    if (activeStreams >= config.maxConcurrentStreams) {
+      throw new ApiError('RATE_LIMITED', 'Hay demasiadas descargas en curso. Inténtalo en un momento.');
+    }
 
     const info = await getInfo(pageUrl);
     const mediaType = payload.mediaType ?? 'video';
@@ -383,15 +440,17 @@ export function createApp(config: BackendConfig = loadConfig(), store: Persisten
       if (
         !['mp3', 'm4a'].includes(payload.ext ?? '') ||
         ![128, 192, 320].includes(payload.bitrate ?? 0)
-      )
+      ) {
         throw new ApiError('NOT_AVAILABLE');
+      }
       const audio = selectAudioStream(info);
       if (!audio) throw new ApiError('NOT_AVAILABLE');
       const sizeEstimate = info.duration
         ? Math.round(((payload.bitrate ?? 0) * 1000 * info.duration) / 8)
         : null;
       activeStreams += 1;
-      streamAudio(res, audio, {
+      reply.hijack();
+      streamAudio(reply.raw, audio, {
         config,
         sizeEstimate,
         ext: payload.ext as 'mp3' | 'm4a',
@@ -410,115 +469,69 @@ export function createApp(config: BackendConfig = loadConfig(), store: Persisten
     const streams = selection.audio ? [selection.video, selection.audio] : [selection.video];
     const size = streams.reduce((sum, f) => sum + (f.filesize ?? f.filesize_approx ?? 0), 0) || null;
     activeStreams += 1;
-    streamMerged(res, selection, { config, sizeEstimate: size, onFinish: () => (activeStreams -= 1) });
-  }
+    reply.hijack();
+    streamMerged(reply.raw, selection, {
+      config,
+      sizeEstimate: size,
+      onFinish: () => (activeStreams -= 1),
+    });
+  });
 
-  async function handleTikTokOAuthStart(req: IncomingMessage, res: ServerResponse) {
-    const account = await requireAccount(req);
+  app.post('/tiktok/oauth/start', async (req) => {
+    const account = await authenticateRequest(req, { config, store });
     await limit(account.deviceId, clientIp(req));
-    const authorizationUrl = await tiktok.startAuthorization(account.userId, account.deviceId);
-    sendJson(res, 200, { authorizationUrl });
-  }
+    return { authorizationUrl: await tiktok.startAuthorization(account.userId, account.deviceId) };
+  });
 
-  async function handleTikTokOAuthCallback(url: URL, res: ServerResponse) {
+  app.get('/tiktok/oauth/callback', async (req, reply) => {
+    const query = req.query as Record<string, string | undefined>;
     let status: 'connected' | 'error' = 'error';
     try {
-      if (!url.searchParams.has('error')) {
-        await tiktok.completeAuthorization(url.searchParams.get('code'), url.searchParams.get('state'));
+      if (!query.error) {
+        await tiktok.completeAuthorization(query.code ?? null, query.state ?? null);
         status = 'connected';
       }
     } catch (error) {
       const code = error instanceof ApiError ? error.code : 'RESOLVER_DOWN';
       console.warn('[tiktok] OAuth callback failed:', code);
     }
-    res.writeHead(303, {
-      Location: `${TIKTOK_APP_CALLBACK_URI}?status=${status}`,
-      ...SECURITY_HEADERS,
-    });
-    res.end();
-  }
-
-  async function handleTikTokConnection(req: IncomingMessage, res: ServerResponse) {
-    const account = await requireAccount(req);
-    await limit(account.deviceId, clientIp(req));
-    sendJson(res, 200, await tiktok.connectionInfo(account.userId));
-  }
-
-  async function handleTikTokExportCreate(req: IncomingMessage, res: ServerResponse) {
-    const account = await requireAccount(req);
-    await limit(account.deviceId, clientIp(req));
-    sendJson(res, 201, await tiktok.requestExport(account.userId, account.deviceId));
-  }
-
-  async function handleTikTokExportStatus(
-    req: IncomingMessage,
-    res: ServerResponse,
-    requestId: string,
-  ) {
-    const account = await requireAccount(req);
-    await limit(account.deviceId, clientIp(req));
-    sendJson(res, 200, await tiktok.exportStatus(account.userId, requestId));
-  }
-
-  async function handleTikTokLatestExportStatus(req: IncomingMessage, res: ServerResponse) {
-    const account = await requireAccount(req);
-    await limit(account.deviceId, clientIp(req));
-    sendJson(res, 200, await tiktok.latestExportStatus(account.userId, account.deviceId));
-  }
-
-  async function handleTikTokExportVideos(
-    req: IncomingMessage,
-    res: ServerResponse,
-    requestId: string,
-  ) {
-    const account = await requireAccount(req);
-    await limit(account.deviceId, clientIp(req));
-    const videos = await tiktok.exportVideos(account.userId, account.deviceId, requestId);
-    sendJson(res, 200, { videos });
-  }
-
-  const server = createServer(async (req, res) => {
-    const started = Date.now();
-    const url = new URL(req.url ?? '/', 'http://local');
-    // Log mínimo: método, ruta (sin query: contiene el token) y estado. Nunca enlaces ni IPs.
-    res.on('finish', () => console.log(`${req.method} ${url.pathname} ${res.statusCode} ${Date.now() - started}ms`));
-
-    try {
-      if (req.method === 'GET' && url.pathname === '/health') return sendJson(res, 200, { ok: true, uptime: Math.round(process.uptime()) });
-      if (req.method === 'POST' && url.pathname === '/devices/register') return await handleRegisterDevice(req, res);
-      if (req.method === 'POST' && url.pathname === '/auth/login') return await handleLogin(req, res);
-      if (req.method === 'POST' && url.pathname === '/auth/logout') return await handleLogout(req, res);
-      if (req.method === 'GET' && url.pathname === '/me') return await handleMe(req, res);
-      if (req.method === 'POST' && url.pathname === '/tiktok/oauth/start') return await handleTikTokOAuthStart(req, res);
-      if (req.method === 'GET' && url.pathname === '/tiktok/oauth/callback') return await handleTikTokOAuthCallback(url, res);
-      if (req.method === 'GET' && url.pathname === '/tiktok/connection') return await handleTikTokConnection(req, res);
-      if (req.method === 'POST' && url.pathname === '/tiktok/exports') return await handleTikTokExportCreate(req, res);
-      if (req.method === 'GET' && url.pathname === '/tiktok/exports/latest') return await handleTikTokLatestExportStatus(req, res);
-      const tiktokExportVideos = /^\/tiktok\/exports\/(\d+)\/videos$/.exec(url.pathname);
-      if (req.method === 'GET' && tiktokExportVideos) {
-        return await handleTikTokExportVideos(req, res, tiktokExportVideos[1]!);
-      }
-      const tiktokExportStatus = /^\/tiktok\/exports\/(\d+)$/.exec(url.pathname);
-      if (req.method === 'GET' && tiktokExportStatus) {
-        return await handleTikTokExportStatus(req, res, tiktokExportStatus[1]!);
-      }
-      if (req.method === 'POST' && url.pathname === '/resolve') return await handleResolve(req, res);
-      if (req.method === 'POST' && url.pathname === '/downloads') return await handleCreateDownload(req, res);
-      const finishDownload = /^\/downloads\/([0-9a-f-]{36})$/i.exec(url.pathname);
-      if (req.method === 'PATCH' && finishDownload) {
-        return await handleFinishDownload(req, res, finishDownload[1]!);
-      }
-      if (req.method === 'GET' && url.pathname === '/download') return await handleDownload(req, res, url.searchParams);
-      throw new ApiError('NOT_AVAILABLE', 'Ruta no encontrada.');
-    } catch (error) {
-      if (!res.headersSent) sendError(res, error);
-      else res.destroy();
-    }
+    return reply.redirect(`${TIKTOK_APP_CALLBACK_URI}?status=${status}`, 303);
   });
 
-  server.headersTimeout = 66_000;
-  server.requestTimeout = 0; // /download puede tardar: lo acota streamTimeoutMs
-  server.keepAliveTimeout = 65_000;
+  app.get('/tiktok/connection', async (req) => {
+    const account = await authenticateRequest(req, { config, store });
+    await limit(account.deviceId, clientIp(req));
+    return tiktok.connectionInfo(account.userId);
+  });
+
+  app.post('/tiktok/exports', async (req, reply) => {
+    const account = await authenticateRequest(req, { config, store });
+    await limit(account.deviceId, clientIp(req));
+    return reply.code(201).send(await tiktok.requestExport(account.userId, account.deviceId));
+  });
+
+  app.get('/tiktok/exports/latest', async (req) => {
+    const account = await authenticateRequest(req, { config, store });
+    await limit(account.deviceId, clientIp(req));
+    return tiktok.latestExportStatus(account.userId, account.deviceId);
+  });
+
+  app.get('/tiktok/exports/:id/videos', async (req) => {
+    const account = await authenticateRequest(req, { config, store });
+    await limit(account.deviceId, clientIp(req));
+    const requestId = (req.params as { id: string }).id;
+    if (!/^\d+$/.test(requestId)) throw new ApiError('NOT_AVAILABLE');
+    return { videos: await tiktok.exportVideos(account.userId, account.deviceId, requestId) };
+  });
+
+  app.get('/tiktok/exports/:id', async (req) => {
+    const account = await authenticateRequest(req, { config, store });
+    await limit(account.deviceId, clientIp(req));
+    const requestId = (req.params as { id: string }).id;
+    if (!/^\d+$/.test(requestId)) throw new ApiError('NOT_AVAILABLE');
+    return tiktok.exportStatus(account.userId, requestId);
+  });
+
   const cleanupTimer = setInterval(() => {
     store.cleanupRateLimits(new Date(Date.now() - 24 * 60 * 60_000)).catch(() =>
       console.error('[database] no se pudo limpiar rate_limits'),
@@ -526,18 +539,45 @@ export function createApp(config: BackendConfig = loadConfig(), store: Persisten
     store.cleanupTikTokOAuthStates(new Date()).catch(() =>
       console.error('[database] no se pudieron limpiar estados OAuth de TikTok'),
     );
+    store.downgradeExpiredPremium(new Date()).catch(() =>
+      console.error('[database] no se pudo degradar premium vencido'),
+    );
   }, 60 * 60_000);
   cleanupTimer.unref();
-  server.on('close', () => clearInterval(cleanupTimer));
-  return server;
+  app.addHook('onClose', async () => clearInterval(cleanupTimer));
+
+  return app;
 }
 
-// Arranque directo: `node dist/server.js`
+/**
+ * Envuelve Fastify exponiendo el `http.Server` compatible con tests existentes (`server.listen(0, ...)`).
+ */
+export function createApp(
+  config: BackendConfig = loadConfig(),
+  store: Persistence = persistence,
+): Server {
+  const fastify = createFastifyApp(config, store);
+  const rawServer = fastify.server;
+  const origListen = rawServer.listen.bind(rawServer);
+  (rawServer as unknown as { listen: (...args: unknown[]) => Server }).listen = (...args: unknown[]) => {
+    void fastify.ready().then(() => {
+      (origListen as (...a: unknown[]) => Server)(...args);
+    });
+    return rawServer;
+  };
+  rawServer.on('close', () => {
+    void fastify.close();
+  });
+  return rawServer;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const config = loadConfig();
-  const server = createApp(config);
-  server.listen(config.port, config.host, () => console.log(`SaveClip backend escuchando en :${config.port}`));
-  const stop = () => server.close(() => prisma.$disconnect().finally(() => process.exit(0)));
+  const app = createFastifyApp(config);
+  app
+    .listen({ port: config.port, host: config.host })
+    .then(() => console.log(`SaveClip backend (Fastify) escuchando en :${config.port}`));
+  const stop = () => app.close().then(() => prisma.$disconnect().finally(() => process.exit(0)));
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
 }

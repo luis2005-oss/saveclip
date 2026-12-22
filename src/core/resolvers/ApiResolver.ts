@@ -4,6 +4,7 @@ import { createHttpClient } from '../api/httpClient';
 import { parseResolveResult } from '../security/schemas';
 import { parseUrl, validateDownloadUrl } from '../security/validateUrl';
 import { getDeviceAuthorization } from '../api/deviceIdentity';
+import { useSessionStore } from '@/features/auth/session.store';
 import type { ResolverContext, ResolverResult } from './ResolverChain';
 
 /** Hosts a los que se permite http:// (solo desarrollo, para tu backend en la red local). */
@@ -37,7 +38,13 @@ export function createApiResolver({
 }: ApiResolverOptions = {}) {
   const http = client ?? createHttpClient(baseURL);
   const resolverHost = hostOf(baseURL);
-  const authorize = getAuthorization ?? (() => getDeviceAuthorization(baseURL));
+  const authorize =
+    getAuthorization ??
+    (async () => {
+      const accessToken = useSessionStore.getState().accessToken;
+      if (accessToken) return { Authorization: `Bearer ${accessToken}` };
+      return getDeviceAuthorization(baseURL);
+    });
   const cache = new Map<string, { at: number; result: ResolverResult }>();
   const inflight = new Map<string, Promise<ResolverResult>>();
 

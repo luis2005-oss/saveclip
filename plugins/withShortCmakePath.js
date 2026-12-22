@@ -108,11 +108,13 @@ function addStagingDirectory(contents) {
   );
 }
 
-module.exports = (config) =>
-  withAppBuildGradle(config, (config) => {
+module.exports = (config) => {
+  if (process.platform !== 'win32') return config;
+  return withAppBuildGradle(config, (config) => {
     if (config.modResults.language !== 'groovy') {
       throw new Error('withShortCmakePath requires a Groovy android/app/build.gradle');
     }
     config.modResults.contents = addStagingDirectory(config.modResults.contents);
     return config;
   });
+};

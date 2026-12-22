@@ -3,6 +3,9 @@ export interface BackendConfig {
   host: string;
   publicUrl: string;
   appSecret: string;
+  jwtSecret: string;
+  jwtPreviousSecret: string;
+  corsOrigins: string[];
   ytdlpBin: string;
   ffmpegBin: string;
   resolveTimeoutMs: number;
@@ -18,6 +21,10 @@ export interface BackendConfig {
   tokenTtlSeconds: number;
   infoCacheSeconds: number;
   directHosts: string[];
+  emailProvider: 'console' | 'resend';
+  resendApiKey: string;
+  emailFrom: string;
+  appPublicUrl: string;
   tiktokClientKey: string;
   tiktokClientSecret: string;
   tiktokRedirectUri: string;

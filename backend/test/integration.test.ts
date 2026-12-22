@@ -116,7 +116,7 @@ test('dispositivo nuevo: FREE, identificado y con permisos limitados', async () 
   assert.equal(res.status, 200);
   const account = await res.json();
   assert.equal(account.role, 'FREE');
-  assert.equal(account.entitlements.maxVideoHeight, 480);
+  assert.equal(account.entitlements.maxVideoHeight, 720);
   assert.equal(account.entitlements.maxAudioBitrate, 192);
   assert.equal(account.entitlements.whatsapp, false);
 });
@@ -134,7 +134,7 @@ test('inicio y cierre de sesión de administrador', async () => {
     userId: '4c9f619b-f96f-4dcf-a4c6-11e46ae1b2f3',
     role: 'ADMIN',
     status: 'ACTIVE',
-    passwordHash: hashPassword('correct-password'),
+    passwordHash: await hashPassword('correct-password'),
   });
 
   const login = async (email: string, password: string) =>
@@ -174,19 +174,19 @@ test('inicio y cierre de sesión de administrador', async () => {
   assert.equal(repeatedLogout.status, 401);
 });
 
-test('FREE: /resolve limita video a 480p y audio a 192 kbps', async () => {
+test('FREE: /resolve limita video a 720p y audio a 192 kbps', async () => {
   const res = await post({ url: 'https://www.youtube.com/watch?v=abc123' });
   assert.equal(res.status, 200);
   const data = await res.json();
   assert.equal(data.platform, 'youtube');
   const videoFormats = data.formats.filter((f) => f.mediaType === 'video');
   const audioFormats = data.formats.filter((f) => f.mediaType === 'audio');
-  assert.deepEqual(videoFormats.map((f) => f.quality), ['480p', '360p']);
+  assert.deepEqual(videoFormats.map((f) => f.quality), ['720p', '480p', '360p']);
   assert.deepEqual(audioFormats.map((f) => f.bitrate), [128, 192, 128, 192]);
   assert.ok(videoFormats.every((f) => f.url.startsWith(`${base}/download?t=`)));
   assert.deepEqual(
     data.lockedFormats.filter((f) => f.mediaType === 'video').map((f) => f.quality),
-    ['4K', '2K', '1080p', '720p'],
+    ['4K', '2K', '1080p'],
   );
   assert.deepEqual(
     data.lockedFormats.filter((f) => f.mediaType === 'audio').map((f) => f.bitrate),
@@ -257,7 +257,7 @@ test('FREE: requiere autorización TikTok y rechaza plataformas o calidades prem
   const highQuality = await fetch(`${base}/downloads`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ platform: 'youtube', mediaType: 'video', height: 720 }),
+    body: JSON.stringify({ platform: 'youtube', mediaType: 'video', height: 1080 }),
   });
   assert.equal(highQuality.status, 403);
 

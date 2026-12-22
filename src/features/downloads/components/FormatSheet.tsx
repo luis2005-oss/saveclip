@@ -1,4 +1,5 @@
 import { Image } from 'expo-image';
+import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -42,6 +43,7 @@ export function FormatSheet({
   onRetry,
   onDownload,
 }: FormatSheetProps) {
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const defaultQuality = useSettingsStore((s) => s.defaultQuality);
   const formats = useMemo<FormatOption[]>(
@@ -183,14 +185,20 @@ export function FormatSheet({
                         <Pressable
                           key={format.id}
                           accessibilityRole="radio"
-                          accessibilityState={{ selected: active, disabled: format.locked }}
+                          accessibilityState={{ selected: active }}
                           accessibilityLabel={
                             format.locked
-                              ? `${format.quality ?? qualityLabel(format.height)}, disponible para Premium`
+                              ? `${format.quality ?? qualityLabel(format.height)}, requiere Premium`
                               : `${format.quality ?? qualityLabel(format.height)}, ${formatBytes(format.sizeBytes)}`
                           }
-                          disabled={format.locked}
-                          onPress={() => !format.locked && setSelectedId(format.id)}
+                          onPress={() => {
+                            if (format.locked) {
+                              closeSheet();
+                              router.push('/premium');
+                              return;
+                            }
+                            setSelectedId(format.id);
+                          }}
                           className={cn(
                             'min-h-[52px] min-w-[30%] items-center justify-center rounded-2xl border px-3 py-2',
                             format.locked
@@ -202,7 +210,7 @@ export function FormatSheet({
                         >
                           {format.locked ? (
                             <View className="absolute -right-1 -top-2 z-10 flex-row items-center gap-0.5 rounded-full bg-primary-500 px-1.5 py-0.5">
-                              <Icon name="workspace-premium" size={12} color="#FFFFFF" />
+                              <Icon name="lock" size={11} color="#FFFFFF" />
                               <Text className="font-label-bold text-[9px] text-white dark:text-white">
                                 Premium
                               </Text>

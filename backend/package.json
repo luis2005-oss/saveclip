@@ -24,7 +24,15 @@
     "typescript": "~6.0.3"
   },
   "dependencies": {
+    "@fastify/compress": "^9.4.2",
+    "@fastify/cors": "^11.4.3",
+    "@fastify/helmet": "^13.2.1",
     "@prisma/client": "^6.19.0",
-    "fflate": "^0.8.4"
+    "argon2": "^0.45.3",
+    "fastify": "^5.12.10",
+    "fflate": "^0.8.4",
+    "jose": "^6.3.1",
+    "sharp": "^0.35.6",
+    "zod": "^4.6.7"
   }
 }

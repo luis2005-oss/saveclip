@@ -1,5 +1,7 @@
 import { create as createAxiosClient } from 'axios';
 
+import { useSessionStore } from '@/features/auth/session.store';
+
 import { env } from '../config/env';
 import { LIMITS } from '../config/limits';
 import { AppError } from './errors';
@@ -23,17 +25,49 @@ function mapAxiosError(error) {
   return new AppError('UNKNOWN', undefined, { cause: error });
 }
 
+const AUTH_SKIP_REFRESH = ['/v1/auth/login', '/v1/auth/register', '/v1/auth/refresh'];
+
 export function createHttpClient(baseURL = env.resolverUrl) {
   const client = createAxiosClient({
     baseURL,
     timeout: LIMITS.resolveTimeoutMs,
     headers: { 'X-Client': `saveclip/${env.appVersion}`, Accept: 'application/json' },
-    // El cliente nunca debe seguir redirecciones a otros dominios sin que lo sepamos.
     maxRedirects: 0,
   });
+
+  client.interceptors.request.use((config) => {
+    const token = useSessionStore.getState().accessToken;
+    if (token && !config.headers?.Authorization) {
+      config.headers = config.headers ?? {};
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+    return config;
+  });
+
   client.interceptors.response.use(
     (response) => response,
-    (error) => Promise.reject(mapAxiosError(error)),
+    async (error) => {
+      const original = error?.config as
+        | (Record<string, unknown> & { url?: string; _retried?: boolean; headers?: Record<string, string> })
+        | undefined;
+      const status = error?.response?.status;
+      const url = String(original?.url ?? '');
+
+      if (
+        status === 401 &&
+        original &&
+        !original._retried &&
+        !AUTH_SKIP_REFRESH.some((path) => url.includes(path))
+      ) {
+        original._retried = true;
+        const nextToken = await useSessionStore.getState().refreshSession();
+        if (nextToken) {
+          original.headers = { ...(original.headers ?? {}), Authorization: `Bearer ${nextToken}` };
+          return client.request(original);
+        }
+      }
+      return Promise.reject(mapAxiosError(error));
+    },
   );
   return client;
 }
