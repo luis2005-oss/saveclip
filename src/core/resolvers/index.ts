@@ -18,7 +18,8 @@ const limiter = createRateLimiter({
  * Con EXPO_PUBLIC_PROVIDER=mock solo se usa el simulado.
  */
 export function createResolverChain(provider = env.provider) {
-  if (provider === 'mock') return new ResolverChain([createMockResolver()], { limiter });
+  const isDev = typeof __DEV__ !== 'undefined' && __DEV__;
+  if (provider === 'mock' && isDev) return new ResolverChain([createMockResolver()], { limiter });
   return new ResolverChain([createApiResolver()], { limiter });
 }
 
