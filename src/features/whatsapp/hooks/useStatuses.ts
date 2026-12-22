@@ -1,6 +1,6 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { AppState } from 'react-native';
+import { Alert, AppState } from 'react-native';
 
 import { toAppError, userMessage } from '@/core/api/errors';
 import { useSettingsStore } from '@/features/settings/store/settings.store';
@@ -76,8 +76,11 @@ export function useStatuses() {
       try {
         await saveStatus(item, albumName);
         showToast('Guardado en tu galería', 'success');
+        Alert.alert('Estado guardado', 'El estado se guardó en tu galería.');
       } catch (error) {
-        showToast(userMessage(toAppError(error).code), 'error');
+        const msg = userMessage(toAppError(error).code);
+        showToast(msg, 'error');
+        Alert.alert('No se pudo guardar', msg);
       } finally {
         setBusyId(null);
       }
