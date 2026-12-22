@@ -62,9 +62,7 @@ export function createApiResolver({
       } catch (error) {
         const appError = error instanceof AppError ? error : null;
         const retryable =
-          attempt === 0 &&
-          !signal?.aborted &&
-          (appError?.code === 'TIMEOUT' || appError?.code === 'RESOLVER_DOWN');
+          attempt === 0 && !signal?.aborted && appError?.code === 'TIMEOUT';
         if (!retryable) throw error;
         await new Promise((r) => setTimeout(r, 800));
       }

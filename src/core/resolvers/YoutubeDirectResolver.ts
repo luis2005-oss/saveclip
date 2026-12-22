@@ -37,6 +37,13 @@ const CLIENTS: readonly InnerTubeClient[] = [
     userAgent: 'com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)',
     extra: { deviceMake: 'Apple', deviceModel: 'iPhone16,2', osName: 'iPhone', osVersion: '17.5.1' },
   },
+  {
+    clientName: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
+    clientVersion: '2.0',
+    userAgent:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    extra: {},
+  },
 ];
 
 type InnerTubeFormat = {
@@ -92,12 +99,15 @@ export function createYoutubeDirectResolver({
   },
 }: YoutubeDirectOptions = {}) {
   async function fetchClient(videoId: string, client: InnerTubeClient, signal?: AbortSignal) {
-    const res = await fetchImpl('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+    const clientHeaderId =
+      client.clientName === 'IOS' ? '5' : client.clientName === 'ANDROID_VR' ? '28' : '85';
+    const res = await fetchImpl('https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'User-Agent': client.userAgent,
-        'X-YouTube-Client-Name': client.clientName === 'IOS' ? '5' : '28',
+        'X-Goog-Api-Format-Version': '2',
+        'X-YouTube-Client-Name': clientHeaderId,
         'X-YouTube-Client-Version': client.clientVersion,
       },
       body: JSON.stringify({
@@ -110,6 +120,9 @@ export function createYoutubeDirectResolver({
             gl: 'PE',
             ...client.extra,
           },
+          ...(client.clientName === 'TVHTML5_SIMPLY_EMBEDDED_PLAYER'
+            ? { thirdParty: { embedUrl: 'https://www.youtube.com/' } }
+            : {}),
         },
         contentCheckOk: true,
         racyCheckOk: true,
