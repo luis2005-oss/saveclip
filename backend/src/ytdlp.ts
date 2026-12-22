@@ -7,7 +7,6 @@ import { join } from 'node:path';
 import { ApiError, mapYtdlpError } from './errors.ts';
 import {
   expandTikTokShortUrl,
-  isTikTokLoginOrPhoto,
   isTikTokUrl,
   resolveTikTokFallback,
 } from './tiktokFallback.ts';
@@ -94,10 +93,10 @@ export function createInfoProvider(config: BackendConfig) {
 
       if (isTikTok) {
         targetUrl = await expandTikTokShortUrl(url);
-        if (isTikTokLoginOrPhoto(targetUrl)) {
-          const fallback = await resolveTikTokFallback(url);
-          if (fallback) return fallback;
-        }
+        const tikwm =
+          (await resolveTikTokFallback(targetUrl)) ??
+          (targetUrl !== url ? await resolveTikTokFallback(url) : null);
+        if (tikwm) return tikwm;
       }
 
       const args = [
@@ -108,13 +107,18 @@ export function createInfoProvider(config: BackendConfig) {
         '--skip-download',
         '--no-write-subs',
         '--no-write-auto-subs',
+        '--force-ipv4',
         '--cache-dir',
         ytdlpCacheDir,
         '--concurrent-fragments',
         '4',
         ...(isYoutube ? ['--js-runtimes', 'node'] : []),
         ...(cookiesPath
-          ? ['--cookies', cookiesPath]
+          ? [
+              '--cookies',
+              cookiesPath,
+              ...(isYoutube ? ['--extractor-args', 'youtube:player_skip=configs'] : []),
+            ]
           : isYoutube
             ? ['--extractor-args', 'youtube:player_client=android,ios']
             : []),
@@ -127,12 +131,6 @@ export function createInfoProvider(config: BackendConfig) {
         const out = await runCapture(config.ytdlpBin, args, { timeoutMs: config.resolveTimeoutMs });
         return JSON.parse(out) as YtdlpInfo;
       } catch (err) {
-        if (isTikTok) {
-          const fallback =
-            (await resolveTikTokFallback(targetUrl)) ??
-            (targetUrl !== url ? await resolveTikTokFallback(url) : null);
-          if (fallback) return fallback;
-        }
         if (err instanceof ApiError) throw err;
         throw new ApiError('RESOLVER_DOWN');
       }

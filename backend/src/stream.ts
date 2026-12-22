@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
 import type { ServerResponse } from 'node:http';
+import { Readable } from 'node:stream';
+import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 
 import { ApiError } from './errors.ts';
 import { isSafeMediaUrl } from './allowlist.ts';
@@ -192,7 +194,7 @@ function streamFfmpeg(
     ff.stdout.pipe(res);
   });
   ff.on('close', (code, signal) => {
-    if (code !== 0 && process.env.NODE_ENV !== 'production') {
+    if (code !== 0) {
       const detail = stderr
         .replace(/https?:\/\/\S+/gi, '[URL]')
         .replace(/(cookie|authorization|referer):\s*[^\r\n]*/gi, '$1: [redacted]')
@@ -214,6 +216,98 @@ function streamFfmpeg(
   });
 }
 
+async function streamDirectFetch(
+  res: ServerResponse,
+  video: StreamSelection['video'],
+  {
+    config,
+    sizeEstimate,
+    onFinish,
+  }: { config: BackendConfig; sizeEstimate: number | null; onFinish: () => void },
+) {
+  let finished = false;
+  const done = () => {
+    if (finished) return;
+    finished = true;
+    onFinish();
+  };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), config.streamTimeoutMs);
+  res.on('close', () => {
+    controller.abort();
+    clearTimeout(timer);
+    done();
+  });
+
+  const headers: Record<string, string> = {};
+  for (const [k, v] of Object.entries(video.http_headers ?? {})) {
+    if (HEADER_ALLOW.has(k.toLowerCase())) {
+      headers[k] = String(v).replace(/[\r\n]+/g, ' ');
+    }
+  }
+
+  try {
+    const upstream = await fetch(video.url, {
+      headers,
+      redirect: 'follow',
+      signal: controller.signal,
+    });
+    if (!upstream.ok || !upstream.body) {
+      throw new ApiError('RESOLVER_DOWN');
+    }
+    const contentLength = upstream.headers.get('content-length');
+    if (contentLength && Number(contentLength) > config.maxFileBytes) {
+      throw new ApiError('PAYLOAD_TOO_LARGE');
+    }
+
+    res.writeHead(200, {
+      'Content-Type': 'video/mp4',
+      'Content-Disposition': 'attachment; filename="video.mp4"',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      ...(contentLength
+        ? { 'Content-Length': contentLength, 'X-Estimated-Size': contentLength }
+        : sizeEstimate
+          ? { 'X-Estimated-Size': String(sizeEstimate) }
+          : {}),
+    });
+
+    const nodeStream = Readable.fromWeb(upstream.body as unknown as WebReadableStream<Uint8Array>);
+    let transferred = 0;
+    nodeStream.on('data', (chunk: Buffer) => {
+      transferred += chunk.length;
+      if (transferred > config.maxFileBytes) {
+        controller.abort();
+        nodeStream.destroy();
+        if (!res.writableEnded) res.destroy();
+      }
+    });
+    nodeStream.on('error', () => {
+      clearTimeout(timer);
+      if (!res.writableEnded) res.destroy();
+      done();
+    });
+    nodeStream.on('end', () => {
+      clearTimeout(timer);
+      done();
+    });
+    nodeStream.pipe(res);
+  } catch (error) {
+    clearTimeout(timer);
+    if (!res.headersSent) {
+      const apiErr = error instanceof ApiError ? error : new ApiError('RESOLVER_DOWN');
+      res.writeHead(apiErr.status ?? 502, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      });
+      res.end(JSON.stringify({ error: { code: apiErr.code, message: apiErr.message } }));
+    } else if (!res.writableEnded) {
+      res.destroy();
+    }
+    done();
+  }
+}
+
 /**
  * Envía la respuesta en streaming. No se escribe nada en disco. Espera el primer fragmento antes de
  * responder 200, para poder devolver un error JSON si ffmpeg falla al arrancar.
@@ -233,6 +327,10 @@ export function streamMerged(
       onFinish();
       throw new ApiError('RESOLVER_DOWN');
     }
+  }
+  if (!selection.audio && (selection.video.ext ?? 'mp4').toLowerCase() === 'mp4') {
+    void streamDirectFetch(res, selection.video, { config, sizeEstimate, onFinish });
+    return;
   }
   streamFfmpeg(res, buildFfmpegArgs(selection, { maxBytes: config.maxFileBytes }), {
     config,

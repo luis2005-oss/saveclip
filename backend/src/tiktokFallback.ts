@@ -153,20 +153,34 @@ export async function resolveTikTokFallback(
   url: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<YtdlpInfo | null> {
-  try {
-    const endpoint = `https://www.tikwm.com/api/?url=${encodeURIComponent(url)}&hd=1`;
-    const res = await fetchImpl(endpoint, {
-      method: 'GET',
-      headers: {
-        Accept: 'application/json',
-        'User-Agent': BROWSER_UA,
-      },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) return null;
-    const json = (await res.json()) as TikwmResponse;
-    return tikwmToYtdlpInfo(json);
-  } catch {
-    return null;
+  const endpoint = `https://www.tikwm.com/api/?url=${encodeURIComponent(url)}&hd=1`;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await fetchImpl(endpoint, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': BROWSER_UA,
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.status === 429 && attempt === 0) {
+        await new Promise((r) => setTimeout(r, 1100));
+        continue;
+      }
+      if (!res.ok) return null;
+      const json = (await res.json()) as TikwmResponse;
+      const parsed = tikwmToYtdlpInfo(json);
+      if (parsed) return parsed;
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 1100));
+        continue;
+      }
+      return null;
+    } catch {
+      if (attempt === 0) continue;
+      return null;
+    }
   }
+  return null;
 }
