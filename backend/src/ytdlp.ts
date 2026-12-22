@@ -82,22 +82,27 @@ export function createInfoProvider(config: BackendConfig) {
     active += 1;
     try {
       const ytdlpCacheDir = join(tmpdir(), 'saveclip-ytdlp-cache');
+      const isYoutube = /(?:youtube\.com|youtu\.be)/i.test(url);
       const args = [
         '-J',
         '--no-playlist',
         '--no-warnings',
         '--no-config',
+        '--skip-download',
+        '--no-write-subs',
+        '--no-write-auto-subs',
         '--cache-dir',
         ytdlpCacheDir,
         '--concurrent-fragments',
         '4',
-        '--js-runtimes',
-        'node',
+        ...(isYoutube ? ['--js-runtimes', 'node'] : []),
         ...(cookiesPath
           ? ['--cookies', cookiesPath]
-          : ['--extractor-args', 'youtube:player_client=android,ios']),
+          : isYoutube
+            ? ['--extractor-args', 'youtube:player_client=android,ios']
+            : []),
         '--socket-timeout',
-        '15',
+        '8',
         '--',
         url,
       ];
