@@ -38,10 +38,17 @@ export function runCapture(
       clearTimeout(timer);
       if (signal === 'SIGKILL') return reject(new ApiError(tooBig ? 'RESOLVER_DOWN' : 'TIMEOUT'));
       if (code !== 0) {
-        // Solo en desarrollo: muestra la causa real de yt-dlp (en producción los logs no llevan enlaces).
-        if (process.env.NODE_ENV !== 'production')
-          console.error('[yt-dlp]', err.trim().split('\n').slice(-3).join(' | ').slice(0, 400));
-        return reject(mapYtdlpError(err));
+        const mapped = mapYtdlpError(err);
+        // En producción nunca imprimimos URLs, solo el código y las últimas palabras sanitizadas.
+        const safeSnippet = err
+          .replace(/https?:\/\/\S+/gi, '[URL]')
+          .trim()
+          .split('\n')
+          .slice(-2)
+          .join(' | ')
+          .slice(0, 240);
+        console.error('[yt-dlp]', mapped.code, safeSnippet);
+        return reject(mapped);
       }
       resolve(out);
     });
@@ -69,6 +76,8 @@ export function createInfoProvider(config: BackendConfig) {
           '--no-cache-dir',
           '--concurrent-fragments',
           '4',
+          '--extractor-args',
+          'youtube:player_client=android,ios',
           '--socket-timeout',
           '15',
           '--',
