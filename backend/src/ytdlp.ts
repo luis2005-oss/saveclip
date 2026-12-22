@@ -89,11 +89,11 @@ export function createInfoProvider(config: BackendConfig) {
         '--no-cache-dir',
         '--concurrent-fragments',
         '4',
-        '--extractor-args',
-        'youtube:player_client=android,ios',
+        ...(cookiesPath
+          ? ['--cookies', cookiesPath]
+          : ['--extractor-args', 'youtube:player_client=android,ios']),
         '--socket-timeout',
         '15',
-        ...(cookiesPath ? ['--cookies', cookiesPath] : []),
         '--',
         url,
       ];
