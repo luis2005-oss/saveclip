@@ -1,4 +1,7 @@
 import { create as createAxios } from 'axios';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as IntentLauncher from 'expo-intent-launcher';
+import { Linking, Platform } from 'react-native';
 
 import { env } from '@/core/config/env';
 
@@ -15,6 +18,18 @@ export function parseBuildNumberFromTag(tag: string | undefined): number {
   if (!tag) return 0;
   const match = /-b(\d+)$/i.exec(tag.trim());
   return match ? Number(match[1]) : 0;
+}
+
+function isTrustedUpdateUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'github.com' || parsed.hostname.endsWith('.githubusercontent.com'))
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -46,4 +61,50 @@ export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
   } catch {
     return { available: false, latestTag: null, downloadUrl: null };
   }
+}
+
+/**
+ * Descarga el APK de actualización dentro de la app reportando progreso [0..1]
+ * y lanza el instalador nativo de Android automáticamente al terminar.
+ */
+export async function downloadAndInstallUpdate(
+  downloadUrl: string,
+  onProgress?: (progress: number) => void,
+): Promise<void> {
+  if (!isTrustedUpdateUrl(downloadUrl)) {
+    throw new Error('URL de actualización no confiable.');
+  }
+
+  if (Platform.OS !== 'android' || !downloadUrl.toLowerCase().includes('.apk')) {
+    await Linking.openURL(downloadUrl);
+    return;
+  }
+
+  const dest = `${FileSystem.cacheDirectory ?? FileSystem.documentDirectory}saveclip-update.apk`;
+  await FileSystem.deleteAsync(dest, { idempotent: true }).catch(() => {});
+
+  const resumable = FileSystem.createDownloadResumable(
+    downloadUrl,
+    dest,
+    {},
+    ({ totalBytesWritten, totalBytesExpectedToWrite }) => {
+      if (totalBytesExpectedToWrite > 0) {
+        onProgress?.(Math.min(1, totalBytesWritten / totalBytesExpectedToWrite));
+      }
+    },
+  );
+
+  const result = await resumable.downloadAsync();
+  if (!result?.uri || (result.status && result.status >= 400)) {
+    await Linking.openURL(downloadUrl);
+    return;
+  }
+
+  onProgress?.(1);
+  const contentUri = await FileSystem.getContentUriAsync(result.uri);
+  await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+    data: contentUri,
+    flags: 0x10000001, // FLAG_ACTIVITY_NEW_TASK | FLAG_GRANT_READ_URI_PERMISSION
+    type: 'application/vnd.android.package-archive',
+  });
 }

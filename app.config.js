@@ -14,8 +14,8 @@ module.exports = ({ config }) => ({
       foregroundImage: './assets/icon.png',
       backgroundColor: '#FFF5F5',
     },
-    // Solo los permisos de medios que añade el plugin de expo-media-library. Nada más.
-    permissions: [],
+    // Permisos de medios que añade expo-media-library + permiso para instalar actualizaciones APK.
+    permissions: ['REQUEST_INSTALL_PACKAGES'],
   },
   ios: {
     bundleIdentifier: 'com.saveclip.app',

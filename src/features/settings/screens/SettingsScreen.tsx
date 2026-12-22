@@ -1,16 +1,16 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Linking, Switch, TextInput, View } from 'react-native';
+import { Alert, Switch, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 
-import { checkForAppUpdate } from '@/core/api/appUpdate';
+import { checkForAppUpdate, downloadAndInstallUpdate } from '@/core/api/appUpdate';
 import { env } from '@/core/config/env';
 import { useAccountStore } from '@/features/account/account.store';
 import { features } from '@/core/config/features';
 import { usePermissions } from '@/core/permissions';
 import { QUALITY_OPTIONS } from '@/core/resolvers';
 import { clearTmp } from '@/core/storage';
-import { Button, Card, Chip, Header, Screen, Text, showToast } from '@/shared/components';
+import { Button, Card, Chip, Header, ProgressBar, Screen, Text, showToast } from '@/shared/components';
 import { useTheme } from '@/shared/theme';
 import { formatBytes } from '@/shared/utils/format';
 
@@ -49,6 +49,18 @@ export function SettingsScreen() {
   const permission = usePermissions();
   const [album, setAlbum] = useState(s.albumName);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null);
+
+  const installUpdate = async (url: string) => {
+    setUpdateProgress(0);
+    try {
+      await downloadAndInstallUpdate(url, (p) => setUpdateProgress(p));
+    } catch {
+      showToast('No se pudo descargar la actualización. Intenta de nuevo.', 'error');
+    } finally {
+      setUpdateProgress(null);
+    }
+  };
 
   const checkUpdate = async () => {
     setCheckingUpdate(true);
@@ -57,10 +69,10 @@ export function SettingsScreen() {
       if (info.available && info.downloadUrl) {
         Alert.alert(
           'Actualización disponible',
-          `Hay una nueva versión (${info.latestTag ?? 'nueva'}) lista para descargar.`,
+          `Hay una nueva versión (${info.latestTag ?? 'nueva'}) lista para instalar.`,
           [
             { text: 'Ahora no', style: 'cancel' },
-            { text: 'Descargar APK', onPress: () => void Linking.openURL(info.downloadUrl!) },
+            { text: 'Actualizar ahora', onPress: () => void installUpdate(info.downloadUrl!) },
           ],
         );
       } else {
@@ -210,13 +222,22 @@ export function SettingsScreen() {
           </Text>
         </Card>
 
-        <Button
-          label={checkingUpdate ? 'Buscando actualización…' : 'Buscar actualización de la app'}
-          variant="outlined"
-          icon="system-update"
-          loading={checkingUpdate}
-          onPress={() => void checkUpdate()}
-        />
+        {updateProgress !== null ? (
+          <Card className="gap-2">
+            <Text variant="label">
+              Descargando actualización… {Math.round(updateProgress * 100)}%
+            </Text>
+            <ProgressBar value={updateProgress} tone="brand" />
+          </Card>
+        ) : (
+          <Button
+            label={checkingUpdate ? 'Buscando actualización…' : 'Buscar actualización de la app'}
+            variant="outlined"
+            icon="system-update"
+            loading={checkingUpdate}
+            onPress={() => void checkUpdate()}
+          />
+        )}
 
         {features.devTools ? (
           <Button variant="outlined" icon="palette" label="Sistema de diseño (dev)" onPress={() => router.push('/dev/design-system')} />

@@ -5,7 +5,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import {
   ImageBackground,
-  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -20,12 +19,12 @@ import {
   useDownloadFlow,
   useQueueStore,
 } from '@/features/downloads';
-import { checkForAppUpdate } from '@/core/api/appUpdate';
+import { checkForAppUpdate, downloadAndInstallUpdate } from '@/core/api/appUpdate';
 import type { AppUpdateInfo } from '@/core/api/appUpdate';
 import { env } from '@/core/config/env';
 import { resolverChain } from '@/core/resolvers';
 import { RecentCard, useHistoryStore } from '@/features/history';
-import { Icon, Screen } from '@/shared/components';
+import { Icon, ProgressBar, Screen, showToast } from '@/shared/components';
 import { useSettingsStore } from '@/features/settings/store/settings.store';
 import { useTheme } from '@/shared/theme';
 
@@ -51,6 +50,7 @@ export function ExploreScreen() {
   const recent = entries.filter((e) => e.status === 'completed').slice(0, 10);
   const { begin, modalProps } = useDownloadFlow();
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null);
 
   useEffect(() => {
     if (env.buildNumber <= 0) return;
@@ -58,6 +58,18 @@ export function ExploreScreen() {
       if (info.available) setUpdateInfo(info);
     });
   }, []);
+
+  const startInAppUpdate = async () => {
+    if (!updateInfo?.downloadUrl || updateProgress !== null) return;
+    setUpdateProgress(0);
+    try {
+      await downloadAndInstallUpdate(updateInfo.downloadUrl, (p) => setUpdateProgress(p));
+    } catch {
+      showToast('No se pudo descargar la actualización.', 'error');
+    } finally {
+      setUpdateProgress(null);
+    }
+  };
 
   useEffect(() => {
     if (!params.incomingUrl || !params.incomingTs) return;
@@ -128,16 +140,23 @@ export function ExploreScreen() {
           <View style={{ flex: 1, minHeight: 0 }} className="gap-4 px-5">
             {updateInfo?.available && updateInfo.downloadUrl ? (
               <Pressable
-                onPress={() => void Linking.openURL(updateInfo.downloadUrl!)}
-                className="flex-row items-center justify-between rounded-2xl border border-primary-500/40 bg-primary-500/15 px-4 py-3"
+                onPress={() => void startInAppUpdate()}
+                className="gap-2 rounded-2xl border border-primary-500/40 bg-primary-500/15 px-4 py-3"
               >
-                <View className="flex-1 flex-row items-center gap-2">
-                  <Icon name="system-update" size={20} color="#FF4757" />
-                  <RNText className="font-label-bold text-xs text-white">
-                    Nueva versión ({updateInfo.latestTag}) disponible
-                  </RNText>
+                <View className="flex-row items-center justify-between">
+                  <View className="flex-1 flex-row items-center gap-2">
+                    <Icon name="system-update" size={20} color="#FF4757" />
+                    <RNText className="font-label-bold text-xs text-white">
+                      {updateProgress !== null
+                        ? `Descargando actualización… ${Math.round(updateProgress * 100)}%`
+                        : `Nueva versión (${updateInfo.latestTag}) disponible`}
+                    </RNText>
+                  </View>
+                  {updateProgress === null ? (
+                    <RNText className="font-label-bold text-xs text-primary-500">Actualizar →</RNText>
+                  ) : null}
                 </View>
-                <RNText className="font-label-bold text-xs text-primary-500">Actualizar →</RNText>
+                {updateProgress !== null ? <ProgressBar value={updateProgress} tone="brand" /> : null}
               </Pressable>
             ) : null}
             {queueIds.map((id, index) => (
