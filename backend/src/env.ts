@@ -14,7 +14,7 @@ export const envSchema = z.object({
   CORS_ORIGINS: optionalNonEmpty,
   YTDLP_BIN: z.string().trim().min(1).default('yt-dlp'),
   FFMPEG_BIN: z.string().trim().min(1).default('ffmpeg'),
-  RESOLVE_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
+  RESOLVE_TIMEOUT_MS: z.coerce.number().int().positive().default(55_000),
   STREAM_TIMEOUT_MS: z.coerce.number().int().positive().default(30 * 60_000),
   MAX_FILE_BYTES: z.coerce.number().int().positive().default(2 * 1024 ** 3),
   MAX_CONCURRENT_STREAMS: z.coerce.number().int().positive().default(2),

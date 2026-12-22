@@ -81,12 +81,14 @@ export function createInfoProvider(config: BackendConfig) {
       throw new ApiError('RATE_LIMITED', 'El servidor está ocupado. Inténtalo en unos segundos.');
     active += 1;
     try {
+      const ytdlpCacheDir = join(tmpdir(), 'saveclip-ytdlp-cache');
       const args = [
         '-J',
         '--no-playlist',
         '--no-warnings',
         '--no-config',
-        '--no-cache-dir',
+        '--cache-dir',
+        ytdlpCacheDir,
         '--concurrent-fragments',
         '4',
         '--js-runtimes',
