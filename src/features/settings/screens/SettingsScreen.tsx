@@ -1,16 +1,26 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Switch, TextInput, View } from 'react-native';
-import * as Clipboard from 'expo-clipboard';
+import { Alert, Pressable, Switch, TextInput, View } from 'react-native';
 
 import { checkForAppUpdate, downloadAndInstallUpdate } from '@/core/api/appUpdate';
 import { env } from '@/core/config/env';
-import { useAccountStore } from '@/features/account/account.store';
 import { features } from '@/core/config/features';
 import { usePermissions } from '@/core/permissions';
 import { QUALITY_OPTIONS } from '@/core/resolvers';
 import { clearTmp } from '@/core/storage';
-import { Button, Card, Chip, Header, ProgressBar, Screen, Text, showToast } from '@/shared/components';
+import { useAccountStore } from '@/features/account/account.store';
+import { useSessionStore } from '@/features/auth/session.store';
+import {
+  Chip,
+  Header,
+  Icon,
+  ProgressBar,
+  Screen,
+  SectionLabel,
+  Text,
+  showToast,
+} from '@/shared/components';
+import type { IconName } from '@/shared/components/Icon';
 import { useTheme } from '@/shared/theme';
 import { formatBytes } from '@/shared/utils/format';
 
@@ -29,15 +39,48 @@ const PERMISSION_LABEL = {
   undetermined: 'Sin solicitar',
   denied: 'Denegado',
   blocked: 'Bloqueado (actívalo en Ajustes)',
-  unavailable: 'No disponible en Expo Go para Android',
+  unavailable: 'No disponible en Expo Go',
 };
 
-function Row({ title, children }) {
+function SettingRow({
+  icon,
+  title,
+  subtitle,
+  right,
+  onPress,
+  tone,
+}: {
+  icon: IconName;
+  title: string;
+  subtitle?: string;
+  right?: React.ReactNode;
+  onPress?: () => void;
+  tone?: 'default' | 'success' | 'error';
+}) {
+  const content = (
+    <View className="min-h-[54px] flex-row items-center gap-3 border-b border-outline/40 py-3 dark:border-outline-dark/40">
+      <Icon name={icon} size={20} muted />
+      <View className="flex-1">
+        <Text variant="label">{title}</Text>
+        {subtitle ? (
+          <Text
+            variant="caption"
+            tone={tone === 'error' ? 'error' : 'muted'}
+            style={tone === 'success' ? { color: '#2ED573' } : undefined}
+          >
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+      {right ?? (onPress ? <Icon name="chevron-right" size={20} muted /> : null)}
+    </View>
+  );
+
+  if (!onPress) return content;
   return (
-    <Card className="gap-3">
-      <Text variant="heading">{title}</Text>
-      {children}
-    </Card>
+    <Pressable onPress={onPress} className="active:opacity-70">
+      {content}
+    </Pressable>
   );
 }
 
@@ -46,6 +89,7 @@ export function SettingsScreen() {
   const { colors } = useTheme();
   const s = useSettingsStore();
   const account = useAccountStore();
+  const session = useSessionStore();
   const permission = usePermissions();
   const [album, setAlbum] = useState(s.albumName);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -63,6 +107,7 @@ export function SettingsScreen() {
   };
 
   const checkUpdate = async () => {
+    if (checkingUpdate || updateProgress !== null) return;
     setCheckingUpdate(true);
     try {
       const info = await checkForAppUpdate();
@@ -85,163 +130,167 @@ export function SettingsScreen() {
 
   const clearCache = async () => {
     const bytes = await clearTmp();
-    showToast(bytes > 0 ? `Caché limpiada (${formatBytes(bytes)})` : 'No había archivos temporales', 'success');
+    showToast(
+      bytes > 0 ? `Caché limpiada (${formatBytes(bytes)})` : 'No había archivos temporales',
+      'success',
+    );
   };
 
   const requestGalleryPermission = async () => {
     const next = await permission.request();
     if (next === 'granted') {
       showToast('Permiso de galería concedido', 'success');
-    } else if (next === 'unavailable') {
+    } else if (next !== 'unavailable') {
       Alert.alert(
-        'Permiso no disponible en Expo Go',
-        'SaveClip se está ejecutando dentro de Expo Go. Android solo puede conceder permisos a la app anfitriona, no a la simulación de SaveClip. Para pedir los permisos propios de SaveClip, instala una development build creada con Expo EAS.',
+        'Permiso no concedido',
+        'Android no concedió el acceso a videos y audios. Puedes habilitarlo en Ajustes.',
+        [
+          { text: 'Ahora no', style: 'cancel' },
+          { text: 'Abrir Ajustes', onPress: permission.openSettings },
+        ],
       );
-    } else {
-      Alert.alert('Permiso no concedido', 'Android no concedió el acceso a videos y audios. Puedes volver a intentarlo o habilitarlo en Ajustes.', [
-        { text: 'Ahora no', style: 'cancel' },
-        { text: 'Abrir Ajustes', onPress: permission.openSettings },
-      ]);
     }
   };
 
-  const copyUserId = async () => {
-    if (!account.userId) return;
-    await Clipboard.setStringAsync(account.userId);
-    showToast('ID de usuario copiado', 'success');
-  };
-
+  const effectiveRole = session.user?.role ?? account.role;
   const planLabel = {
-    FREE: 'Gratis',
-    PREMIUM: 'Premium',
-    ADMIN: 'Admin',
-  }[account.role];
+    FREE: 'Gratis (hasta 720p)',
+    PREMIUM: 'Premium (hasta 4K)',
+    ADMIN: 'Administrador',
+  }[effectiveRole];
 
   return (
     <Screen scroll>
       <Header title="Ajustes" />
 
-      <View className="gap-3">
-        <Row title="Cuenta y plan">
-          <Text variant="label">{account.status === 'loading' ? 'Verificando…' : planLabel}</Text>
-          {account.error ? <Text variant="caption" tone="error">{account.error}</Text> : null}
-          {account.userId ? (
-            <Button label="Copiar ID de usuario" variant="outlined" onPress={copyUserId} />
-          ) : null}
-          <Button
-            label="Actualizar plan"
-            variant="secondary"
-            loading={account.status === 'loading'}
-            onPress={() => void account.load()}
+      <View className="gap-6 pb-6">
+        <View className="gap-1">
+          <SectionLabel label="Cuenta" icon="person" />
+          <SettingRow
+            icon="badge"
+            title={session.user?.email ?? 'Modo invitado'}
+            subtitle={`Plan actual: ${planLabel}`}
+            onPress={() => router.push('/account')}
           />
-          <Text variant="caption" tone="muted">
-            Los cambios de plan se asignan manualmente por ahora; los pagos aún no están conectados.
-          </Text>
-        </Row>
-
-        <Row title="Calidad por defecto">
-          <Text variant="caption" tone="muted">
-            Si el video no tiene esa calidad, se elige la más cercana disponible.
-          </Text>
-          <View className="flex-row flex-wrap gap-2">
-            {QUALITY_OPTIONS.map((o) => (
-              <Chip key={String(o.value)} label={o.label} selected={s.defaultQuality === o.value} onPress={() => s.setDefaultQuality(o.value)} />
-            ))}
-          </View>
-        </Row>
-
-        <Row title="Tema">
-          <View className="flex-row flex-wrap gap-2">
-            {THEMES.map((o) => (
-              <Chip key={o.value} label={o.label} selected={s.themeMode === o.value} onPress={() => s.setThemeMode(o.value)} />
-            ))}
-          </View>
-        </Row>
-
-        <Row title="Nombre del álbum">
-          <TextInput
-            value={album}
-            onChangeText={setAlbum}
-            onEndEditing={() => s.setAlbumName(album.trim() || 'SaveClip')}
-            maxLength={40}
-            accessibilityLabel="Nombre del álbum"
-            placeholderTextColor={colors.contentMuted}
-            className="min-h-[48px] rounded-xl border border-outline px-4 font-body text-base text-content dark:border-outline-dark dark:text-content-dark"
-          />
-        </Row>
-
-        <Row title="Navegador">
-          <View className="flex-row items-center justify-between gap-3">
-            <View className="flex-1">
-              <Text variant="label">Modo incógnito</Text>
-              <Text variant="caption" tone="muted">
-                No guarda cookies ni sesiones. Recomendado: SaveClip nunca necesita tu cuenta.
-              </Text>
-            </View>
-            <Switch value={s.incognito} onValueChange={s.setIncognito} trackColor={{ true: '#FF4757' }} />
-          </View>
-        </Row>
-
-        <Row title="Permiso de galería">
-          <Text style={permission.status === 'granted' ? { color: '#2ED573' } : undefined}>
-            {PERMISSION_LABEL[permission.status]}
-          </Text>
-          {permission.status === 'unavailable' ? (
-            <Text variant="caption" tone="muted">
-              Ejecuta SaveClip como una development build para conceder los permisos a la app, no a Expo Go.
-            </Text>
-          ) : null}
-          {permission.status !== 'granted' ? (
-            <Button
-              label={permission.status === 'blocked' ? 'Abrir ajustes' : 'Conceder permiso'}
-              variant="secondary"
-              onPress={permission.status === 'blocked' ? permission.openSettings : requestGalleryPermission}
+          {effectiveRole === 'FREE' ? (
+            <SettingRow
+              icon="workspace-premium"
+              title="Hazte Premium"
+              subtitle="1080p, 2K, 4K · Audio 320 kbps"
+              onPress={() => router.push('/premium')}
             />
           ) : null}
-          <Button label="Administrar permiso en Ajustes" variant="outlined" onPress={permission.openSettings} />
-        </Row>
+        </View>
 
-        <Row title="Almacenamiento">
-          <Button label="Limpiar caché (descargas incompletas)" variant="outlined" onPress={clearCache} />
-        </Row>
+        <View className="gap-3">
+          <SectionLabel label="Preferencias" icon="tune" />
+          <View className="gap-2">
+            <Text variant="label">Calidad por defecto</Text>
+            <View className="flex-row flex-wrap gap-2">
+              {QUALITY_OPTIONS.map((o) => (
+                <Chip
+                  key={String(o.value)}
+                  label={o.label}
+                  selected={s.defaultQuality === o.value}
+                  onPress={() => s.setDefaultQuality(o.value)}
+                />
+              ))}
+            </View>
+          </View>
+
+          <View className="gap-2 pt-1">
+            <Text variant="label">Tema</Text>
+            <View className="flex-row flex-wrap gap-2">
+              {THEMES.map((o) => (
+                <Chip
+                  key={o.value}
+                  label={o.label}
+                  selected={s.themeMode === o.value}
+                  onPress={() => s.setThemeMode(o.value)}
+                />
+              ))}
+            </View>
+          </View>
+
+          <View className="gap-2 pt-1">
+            <Text variant="label">Nombre del álbum</Text>
+            <TextInput
+              value={album}
+              onChangeText={setAlbum}
+              onEndEditing={() => s.setAlbumName(album.trim() || 'SaveClip')}
+              maxLength={40}
+              accessibilityLabel="Nombre del álbum"
+              placeholderTextColor={colors.contentMuted}
+              className="min-h-[44px] border-b border-outline px-1 font-body text-base text-content dark:border-outline-dark dark:text-content-dark"
+            />
+          </View>
+
+          <SettingRow
+            icon="visibility-off"
+            title="Modo incógnito en navegador"
+            subtitle="No guarda cookies ni sesiones."
+            right={
+              <Switch
+                value={s.incognito}
+                onValueChange={s.setIncognito}
+                trackColor={{ false: colors.outline, true: colors.primary }}
+                thumbColor="#FFFFFF"
+              />
+            }
+          />
+        </View>
+
+        <View className="gap-1">
+          <SectionLabel label="Sistema" icon="settings" />
+          <SettingRow
+            icon="photo-library"
+            title="Permiso de galería"
+            subtitle={PERMISSION_LABEL[permission.status]}
+            tone={permission.status === 'granted' ? 'success' : 'default'}
+            onPress={
+              permission.status === 'undetermined' || permission.status === 'denied'
+                ? requestGalleryPermission
+                : permission.openSettings
+            }
+          />
+          <SettingRow
+            icon="cleaning-services"
+            title="Limpiar caché"
+            subtitle="Borra descargas temporales incompletas"
+            onPress={clearCache}
+          />
+          {updateProgress !== null ? (
+            <View className="gap-2 border-b border-outline/40 py-3 dark:border-outline-dark/40">
+              <Text variant="label">
+                Descargando actualización… {Math.round(updateProgress * 100)}%
+              </Text>
+              <ProgressBar value={updateProgress} tone="brand" />
+            </View>
+          ) : (
+            <SettingRow
+              icon="system-update"
+              title={checkingUpdate ? 'Buscando actualización…' : 'Buscar actualización'}
+              subtitle={`Versión ${env.appVersion}${env.buildNumber ? ` (b${env.buildNumber})` : ''} · ${
+                env.provider === 'mock' ? 'motor simulado' : 'motor real'
+              }`}
+              onPress={() => void checkUpdate()}
+            />
+          )}
+          {features.devTools ? (
+            <SettingRow
+              icon="palette"
+              title="Sistema de diseño (dev)"
+              onPress={() => router.push('/dev/design-system')}
+            />
+          ) : null}
+        </View>
 
         <EngineStatus mock={env.provider === 'mock'} />
 
-        <Row title="Aviso legal">
-          <Text variant="caption" tone="muted">
-            Usa esta app solo con contenido propio o con permiso del autor. Descargar contenido puede incumplir los términos de las plataformas y los derechos de autor. Tú eres responsable del uso que le des.
-          </Text>
-        </Row>
-
-        <Card className="flex-row items-center justify-between">
-          <Text variant="label">Versión</Text>
-          <Text tone="muted">
-            {env.appVersion}
-            {env.buildNumber ? ` (b${env.buildNumber})` : ''} ·{' '}
-            {env.provider === 'mock' ? 'motor simulado' : 'motor real'}
-          </Text>
-        </Card>
-
-        {updateProgress !== null ? (
-          <Card className="gap-2">
-            <Text variant="label">
-              Descargando actualización… {Math.round(updateProgress * 100)}%
-            </Text>
-            <ProgressBar value={updateProgress} tone="brand" />
-          </Card>
-        ) : (
-          <Button
-            label={checkingUpdate ? 'Buscando actualización…' : 'Buscar actualización de la app'}
-            variant="outlined"
-            icon="system-update"
-            loading={checkingUpdate}
-            onPress={() => void checkUpdate()}
-          />
-        )}
-
-        {features.devTools ? (
-          <Button variant="outlined" icon="palette" label="Sistema de diseño (dev)" onPress={() => router.push('/dev/design-system')} />
-        ) : null}
+        <Text variant="caption" tone="muted" className="leading-5">
+          Aviso legal: usa SaveClip solo con contenido propio o con permiso del autor. Tú eres
+          responsable del uso que le des.
+        </Text>
       </View>
     </Screen>
   );
