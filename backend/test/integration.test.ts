@@ -204,15 +204,19 @@ test('FREE: resuelve TikTok directamente con tope de plan Free', async () => {
   assert.ok(data.formats.some((f) => f.mediaType === 'image'));
 });
 
-test('FREE: requiere autorización TikTok y rechaza plataformas o calidades premium', async () => {
+test('FREE: requiere autorización TikTok en exportación oficial y rechaza calidades premium', async () => {
   const headers = { authorization, 'content-type': 'application/json' };
-  const tiktok = await fetch(`${base}/downloads`, {
+  const tiktokExportWithoutGrant = await fetch(`${base}/downloads`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ platform: 'tiktok', mediaType: 'video', height: 480 }),
+    body: JSON.stringify({
+      platform: 'tiktok',
+      mediaType: 'video',
+      sourceUrl: 'https://v16-webapp-prime.tiktok.com/video/1?sig=temporary',
+    }),
   });
-  assert.equal(tiktok.status, 401);
-  assert.equal((await tiktok.json()).error.code, 'UNAUTHORIZED');
+  assert.equal(tiktokExportWithoutGrant.status, 401);
+  assert.equal((await tiktokExportWithoutGrant.json()).error.code, 'UNAUTHORIZED');
 
   const account = await store.authenticate(installationId);
   const sourceUrl = 'https://v16-webapp-prime.tiktok.com/video/1?sig=temporary';

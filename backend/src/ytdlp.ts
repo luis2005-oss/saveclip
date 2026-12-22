@@ -89,6 +89,8 @@ export function createInfoProvider(config: BackendConfig) {
         '--no-cache-dir',
         '--concurrent-fragments',
         '4',
+        '--js-runtimes',
+        'node',
         ...(cookiesPath
           ? ['--cookies', cookiesPath]
           : ['--extractor-args', 'youtube:player_client=android,ios']),
