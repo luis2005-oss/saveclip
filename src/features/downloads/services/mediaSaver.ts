@@ -3,7 +3,14 @@ import { LIMITS } from '@/core/config/limits';
 import { getMediaPermission } from '@/core/permissions';
 import { devHttpHosts } from '@/core/resolvers/ApiResolver';
 import { validateDownloadUrl } from '@/core/security/validateUrl';
-import { deleteQuiet, fileSize, freeSpace, saveDownloadedMedia } from '@/core/storage';
+import {
+  deleteQuiet,
+  fileExists,
+  fileSize,
+  freeSpace,
+  saveDownloadedMedia,
+  saveMediaToDocuments,
+} from '@/core/storage';
 
 import type { QueueItem } from '../store/queue.store';
 
@@ -29,12 +36,30 @@ export async function verifyAndSaveMedia(
   if (size === 0) throw new AppError('NOT_AVAILABLE');
   if (size > LIMITS.maxFileBytes) throw new AppError('FILE_TOO_LARGE');
 
-  const saved = await saveDownloadedMedia(path, item.albumName, {
-    id: item.id,
-    title: item.title,
-    mime: item.mime,
-    mediaType: item.mediaType ?? 'video',
-  });
+  let saved: { assetId: string | null; uri: string | null };
+  try {
+    saved = await saveDownloadedMedia(path, item.albumName, {
+      id: item.id,
+      title: item.title,
+      mime: item.mime,
+      mediaType: item.mediaType ?? 'video',
+    });
+  } catch (error) {
+    if (error instanceof AppError && error.code === 'PERMISSION_DENIED') throw error;
+    if (typeof saveMediaToDocuments !== 'function') throw error;
+    saved = await saveMediaToDocuments(path, item.id, item.title, item.mime);
+  }
+
+  const shouldVerifyFile =
+    Boolean(saved.uri) &&
+    saved.uri!.startsWith('file://') &&
+    typeof fileExists === 'function';
+  const playable = Boolean(saved.uri) && (!shouldVerifyFile || (await fileExists(saved.uri)));
+  if (!playable && typeof saveMediaToDocuments === 'function') {
+    const localCopy = await saveMediaToDocuments(path, item.id, item.title, item.mime);
+    saved = { assetId: saved.assetId, uri: localCopy.uri };
+  }
+
   await deleteQuiet(path);
-  return { assetId: saved.assetId, uri: saved.uri, size };
+  return { assetId: saved.assetId ?? '', uri: saved.uri, size };
 }

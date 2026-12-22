@@ -16,6 +16,10 @@ export function PlayerScreen() {
   const [uri, setUri] = useState(entry?.filePath ?? null);
 
   useEffect(() => {
+    if (entry?.filePath && !uri) setUri(entry.filePath);
+  }, [entry?.filePath, uri]);
+
+  useEffect(() => {
     let alive = true;
     if (entry?.assetId) {
       getAssetPlayableUri(entry.assetId).then((fresh) => alive && fresh && setUri(fresh));

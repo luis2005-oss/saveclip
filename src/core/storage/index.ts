@@ -6,6 +6,7 @@ export {
   fileExists,
   fileSize,
   freeSpace,
+  saveMediaToDocuments,
   TMP_DIR,
 } from './files';
 export {

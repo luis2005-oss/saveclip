@@ -9,9 +9,9 @@ import { saveAudioToDocuments } from './files';
 async function assetUri(asset) {
   try {
     const info = await MediaLibrary.getAssetInfoAsync(asset);
-    return info?.localUri ?? info?.uri ?? asset.uri ?? null;
+    return info?.localUri || info?.uri || asset.uri || null;
   } catch {
-    return asset.uri ?? null;
+    return asset.uri || null;
   }
 }
 
@@ -42,19 +42,24 @@ export async function saveToAlbum(fileUri, albumName) {
       ? `${sanitizeFilename(baseName, { fallback: 'SaveClip', maxLength: 40 - suffix.length })}${suffix}`
       : baseName;
   try {
-    let album = await MediaLibrary.getAlbumAsync(name);
-    let asset;
+    let album: MediaLibrary.Album | null = await MediaLibrary.getAlbumAsync(name);
+    let asset: MediaLibrary.Asset | null = null;
     if (album) {
-      asset = await MediaLibrary.createAssetAsync(fileUri, album);
+      asset = await MediaLibrary.createAssetAsync(fileUri, album).catch(() => null);
     } else {
-      album = await MediaLibrary.createAlbumAsync(name, undefined, true, fileUri);
-      const page = await MediaLibrary.getAssetsAsync({
-        album,
-        first: 1,
-        sortBy: [[MediaLibrary.SortBy.creationTime, false]],
-        mediaType: [mediaType],
-      });
-      asset = page.assets[0];
+      album = await MediaLibrary.createAlbumAsync(name, undefined, true, fileUri).catch(() => null);
+      if (album) {
+        const page = await MediaLibrary.getAssetsAsync({
+          album,
+          first: 1,
+          sortBy: [[MediaLibrary.SortBy.creationTime, false]],
+          mediaType: [mediaType],
+        }).catch(() => null);
+        asset = page?.assets?.[0] ?? null;
+      }
+    }
+    if (!asset) {
+      asset = await MediaLibrary.createAssetAsync(fileUri).catch(() => null);
     }
     if (!asset) throw new AppError('UNKNOWN');
     return { assetId: asset.id, uri: await assetUri(asset) };

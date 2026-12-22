@@ -8,6 +8,7 @@ import { buildFileName } from '../security/sanitizeFilename';
  */
 export const TMP_DIR = `${FileSystem.documentDirectory}saveclip-tmp/`;
 const AUDIO_DIR = `${FileSystem.documentDirectory}saveclip-audio/`;
+const MEDIA_DIR = `${FileSystem.documentDirectory}saveclip-media/`;
 
 export async function ensureTmpDir() {
   await FileSystem.makeDirectoryAsync(TMP_DIR, { intermediates: true }).catch(() => {});
@@ -27,6 +28,13 @@ export async function fileExists(uri) {
 export async function saveAudioToDocuments(fileUri, id, title, mime) {
   await FileSystem.makeDirectoryAsync(AUDIO_DIR, { intermediates: true });
   const destination = `${AUDIO_DIR}${buildFileName(id, title, mime)}`;
+  await FileSystem.copyAsync({ from: fileUri, to: destination });
+  return { assetId: null, uri: destination };
+}
+
+export async function saveMediaToDocuments(fileUri, id, title, mime) {
+  await FileSystem.makeDirectoryAsync(MEDIA_DIR, { intermediates: true });
+  const destination = `${MEDIA_DIR}${buildFileName(id, title, mime)}`;
   await FileSystem.copyAsync({ from: fileUri, to: destination });
   return { assetId: null, uri: destination };
 }
