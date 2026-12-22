@@ -163,7 +163,7 @@ export function createYoutubeDirectResolver({
       if (!payload) throw new AppError('RESOLVER_DOWN');
       const status = payload.playabilityStatus?.status;
       if (status === 'LOGIN_REQUIRED' || status === 'AGE_CHECK_REQUIRED') {
-        throw new AppError('PRIVATE_CONTENT');
+        throw new AppError('RESOLVER_DOWN');
       }
       if (status && status !== 'OK' && !payload.streamingData) {
         throw new AppError('NOT_AVAILABLE');
