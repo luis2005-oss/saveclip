@@ -50,6 +50,18 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Write .env for Metro bundle
+        env:
+          EXPO_PUBLIC_PROVIDER: ${{ vars.EXPO_PUBLIC_PROVIDER || 'real' }}
+          EXPO_PUBLIC_RESOLVER_URL: ${{ vars.EXPO_PUBLIC_RESOLVER_URL || 'https://saveclip-jj3m.onrender.com' }}
+          EXPO_PUBLIC_BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          {
+            echo "EXPO_PUBLIC_PROVIDER=$EXPO_PUBLIC_PROVIDER"
+            echo "EXPO_PUBLIC_RESOLVER_URL=$EXPO_PUBLIC_RESOLVER_URL"
+            echo "EXPO_PUBLIC_BUILD_NUMBER=$EXPO_PUBLIC_BUILD_NUMBER"
+          } > .env
+
       - name: Expo prebuild (Android)
         env:
           EXPO_PUBLIC_PROVIDER: ${{ vars.EXPO_PUBLIC_PROVIDER || 'real' }}
