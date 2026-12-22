@@ -74,8 +74,10 @@ export function createInfoProvider(config: BackendConfig) {
   if (rawCookiesB64) {
     try {
       const target = join(tmpdir(), 'saveclip-ytdlp-cookies.txt');
-      writeFileSync(target, Buffer.from(rawCookiesB64, 'base64'), { mode: 0o600 });
+      const decoded = Buffer.from(rawCookiesB64, 'base64');
+      writeFileSync(target, decoded, { mode: 0o600 });
       cookiesPath = target;
+      console.info(`[yt-dlp] cookies cargadas (${decoded.length} bytes)`);
     } catch {
       console.warn('[yt-dlp] no se pudieron escribir las cookies desde YTDLP_COOKIES_BASE64');
     }
@@ -114,11 +116,7 @@ export function createInfoProvider(config: BackendConfig) {
         '4',
         ...(isYoutube ? ['--js-runtimes', 'node'] : []),
         ...(cookiesPath
-          ? [
-              '--cookies',
-              cookiesPath,
-              ...(isYoutube ? ['--extractor-args', 'youtube:player_skip=configs'] : []),
-            ]
+          ? ['--cookies', cookiesPath]
           : isYoutube
             ? ['--extractor-args', 'youtube:player_client=android,ios']
             : []),
