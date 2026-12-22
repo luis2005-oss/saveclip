@@ -59,13 +59,16 @@ function SettingRow({
 }) {
   const content = (
     <View className="min-h-[54px] flex-row items-center gap-3 border-b border-outline/40 py-3 dark:border-outline-dark/40">
-      <Icon name={icon} size={20} muted />
-      <View className="flex-1">
-        <Text variant="label">{title}</Text>
+      <Icon name={icon} size={22} muted />
+      <View className="flex-1 gap-0.5">
+        <Text variant="body" className="font-label text-[16px]">
+          {title}
+        </Text>
         {subtitle ? (
           <Text
-            variant="caption"
+            variant="body"
             tone={tone === 'error' ? 'error' : 'muted'}
+            className="text-[13.5px]"
             style={tone === 'success' ? { color: '#2ED573' } : undefined}
           >
             {subtitle}
@@ -185,7 +188,9 @@ export function SettingsScreen() {
         <View className="gap-3">
           <SectionLabel label="Preferencias" icon="tune" />
           <View className="gap-2">
-            <Text variant="label">Calidad por defecto</Text>
+            <Text variant="body" className="font-label text-[15px]">
+              Calidad por defecto
+            </Text>
             <View className="flex-row flex-wrap gap-2">
               {QUALITY_OPTIONS.map((o) => (
                 <Chip
@@ -199,7 +204,9 @@ export function SettingsScreen() {
           </View>
 
           <View className="gap-2 pt-1">
-            <Text variant="label">Tema</Text>
+            <Text variant="body" className="font-label text-[15px]">
+              Tema
+            </Text>
             <View className="flex-row flex-wrap gap-2">
               {THEMES.map((o) => (
                 <Chip
@@ -213,7 +220,9 @@ export function SettingsScreen() {
           </View>
 
           <View className="gap-2 pt-1">
-            <Text variant="label">Nombre del álbum</Text>
+            <Text variant="body" className="font-label text-[15px]">
+              Nombre del álbum
+            </Text>
             <TextInput
               value={album}
               onChangeText={setAlbum}
@@ -261,7 +270,7 @@ export function SettingsScreen() {
           />
           {updateProgress !== null ? (
             <View className="gap-2 border-b border-outline/40 py-3 dark:border-outline-dark/40">
-              <Text variant="label">
+              <Text variant="body" className="font-label text-[15px]">
                 Descargando actualización… {Math.round(updateProgress * 100)}%
               </Text>
               <ProgressBar value={updateProgress} tone="brand" />
@@ -287,7 +296,7 @@ export function SettingsScreen() {
 
         <EngineStatus mock={env.provider === 'mock'} />
 
-        <Text variant="caption" tone="muted" className="leading-5">
+        <Text variant="body" tone="muted" className="text-[13px] leading-5">
           Aviso legal: usa SaveClip solo con contenido propio o con permiso del autor. Tú eres
           responsable del uso que le des.
         </Text>
