@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import {
@@ -18,6 +19,7 @@ import {
   useDownloadFlow,
   useQueueStore,
 } from '@/features/downloads';
+import { resolverChain } from '@/core/resolvers';
 import { RecentCard, useHistoryStore } from '@/features/history';
 import { Icon, Screen, showToast } from '@/shared/components';
 import { useSettingsStore } from '@/features/settings/store/settings.store';
@@ -33,7 +35,7 @@ export function ExploreScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const queue = useQueueStore((s) => s.items);
+  const queueIds = useQueueStore(useShallow((s) => s.items.map((item) => item.id)));
   const entries = useHistoryStore((s) => s.entries);
   const recentDownloadsView = useSettingsStore((s) => s.recentDownloadsView);
   const setRecentDownloadsView = useSettingsStore((s) => s.setRecentDownloadsView);
@@ -55,6 +57,10 @@ export function ExploreScreen() {
     },
     [begin, router],
   );
+  const prewarmLink = useCallback(({ url, platform }) => {
+    if (platform === 'tiktok') return;
+    void resolverChain.resolve({ url, platform }).catch(() => {});
+  }, []);
   const recentCards = (
     <View
       className={recentDownloadsView === 'grid' ? 'flex-row flex-wrap justify-between' : 'gap-3'}
@@ -100,18 +106,18 @@ export function ExploreScreen() {
             </View>
           </View>
           <AppHeader>
-            <LinkInputCard onSubmit={submitLink} />
+            <LinkInputCard onSubmit={submitLink} onPrewarm={prewarmLink} />
             <CompatChips />
           </AppHeader>
           {recent.length > 0 ? <View style={{ flex: 0.5 }} /> : null}
 
           <View style={{ flex: 1, minHeight: 0 }} className="gap-4 px-5">
-            {queue.map((item, index) => (
+            {queueIds.map((id, index) => (
               <ActiveDownloadCard
-                key={item.id}
-                item={item}
+                key={id}
+                itemId={id}
                 position={index + 1}
-                total={queue.length}
+                total={queueIds.length}
               />
             ))}
 

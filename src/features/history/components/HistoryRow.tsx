@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { View } from 'react-native';
 
 import { platformLabel } from '@/core/config/platforms';
@@ -6,6 +7,16 @@ import { DownloadThumb } from '@/features/downloads/components/DownloadThumb';
 import { Card, IconButton, Text } from '@/shared/components';
 import { formatBytes, formatDate } from '@/shared/utils/format';
 
+import type { HistoryEntry } from '../store/history.store';
+
+type HistoryRowProps = {
+  entry: HistoryEntry;
+  onPlay: (entry: HistoryEntry) => void;
+  onShare: (entry: HistoryEntry) => void;
+  onRedownload: (entry: HistoryEntry) => void;
+  onRemove: (entry: HistoryEntry) => void;
+};
+
 const STATUS = {
   completed: { label: 'Completado', color: '#2ED573' },
   failed: { label: 'Fallido', color: '#FF6B6B' },
@@ -13,7 +24,13 @@ const STATUS = {
 };
 
 /** Fila del historial: miniatura, datos, estado y acciones según el estado. */
-export function HistoryRow({ entry, onPlay, onShare, onRedownload, onRemove }) {
+export const HistoryRow = memo(function HistoryRow({
+  entry,
+  onPlay,
+  onShare,
+  onRedownload,
+  onRemove,
+}: HistoryRowProps) {
   const status = STATUS[entry.status] ?? STATUS.failed;
   const mediaType = entry.mediaType ?? 'video';
   const mediaTypeLabel = mediaType === 'audio' ? 'Audio' : mediaType === 'image' ? 'Imagen' : 'Video';
@@ -61,4 +78,4 @@ export function HistoryRow({ entry, onPlay, onShare, onRedownload, onRemove }) {
       </View>
     </Card>
   );
-}
+});

@@ -1,4 +1,5 @@
 import { Pressable, ScrollView, View } from 'react-native';
+import { useShallow } from 'zustand/react/shallow';
 
 import { PLATFORM_LIST } from '@/core/config/platforms';
 import { HistoryRow, useHistoryActions, useHistoryList, useVerifyHistory } from '@/features/history';
@@ -18,7 +19,7 @@ const MEDIA_FILTERS = [
 
 /** Cola activa y historial con búsqueda, filtros de medio/plataforma y acciones. */
 export function DownloadsScreen() {
-  const items = useQueueStore((s) => s.items);
+  const itemIds = useQueueStore(useShallow((s) => s.items.map((item) => item.id)));
   const list = useHistoryList();
   const actions = useHistoryActions();
   const { begin, modalProps } = useDownloadFlow();
@@ -31,8 +32,8 @@ export function DownloadsScreen() {
       <Header title="Descargas" subtitle="Cola e historial" />
 
       <View className="gap-5">
-        {items.map((item, index) => (
-          <ActiveDownloadCard key={item.id} item={item} position={index + 1} total={items.length} />
+        {itemIds.map((id, index) => (
+          <ActiveDownloadCard key={id} itemId={id} position={index + 1} total={itemIds.length} />
         ))}
 
         <View className="gap-3">

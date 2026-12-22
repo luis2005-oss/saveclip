@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 
 import { ApiError, mapYtdlpError } from './errors.ts';
@@ -66,6 +67,8 @@ export function createInfoProvider(config: BackendConfig) {
           '--no-warnings',
           '--no-config',
           '--no-cache-dir',
+          '--concurrent-fragments',
+          '4',
           '--socket-timeout',
           '15',
           '--',
@@ -83,21 +86,24 @@ export function createInfoProvider(config: BackendConfig) {
     }
   }
 
+  const hashUrl = (url: string) => createHash('sha256').update(url).digest('hex');
+
   return async function getInfo(url: string, now = Date.now()): Promise<YtdlpInfo> {
-    const hit = cache.get(url);
+    const key = hashUrl(url);
+    const hit = cache.get(key);
     if (hit && now - hit.at < config.infoCacheSeconds * 1000) return hit.info;
-    const pending = inflight.get(url);
+    const pending = inflight.get(key);
     if (pending) return pending;
 
     const promise = fetchInfo(url)
       .then((info) => {
-        cache.set(url, { at: Date.now(), info });
+        cache.set(key, { at: Date.now(), info });
         const oldest = cache.keys().next().value;
         if (cache.size > 100 && oldest !== undefined) cache.delete(oldest);
         return info;
       })
-      .finally(() => inflight.delete(url));
-    inflight.set(url, promise);
+      .finally(() => inflight.delete(key));
+    inflight.set(key, promise);
     return promise;
   };
 }

@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHmac } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 import { hostOf, platformOf, validatePageUrl } from './allowlist.ts';
 import { loadConfig } from './config.ts';
@@ -41,9 +42,24 @@ const SECURITY_HEADERS = {
 };
 const DUMMY_PASSWORD_HASH = hashPassword('invalid-login-password');
 
-function sendJson(res: ServerResponse, status: number, body: unknown) {
+const JSON_GZIP_MIN_BYTES = 512;
+
+function sendJson(res: ServerResponse, status: number, body: unknown, req?: IncomingMessage) {
+  const payload = Buffer.from(JSON.stringify(body), 'utf8');
+  const acceptsGzip = /\bgzip\b/i.test(String(req?.headers['accept-encoding'] ?? ''));
+  if (acceptsGzip && payload.length >= JSON_GZIP_MIN_BYTES) {
+    const compressed = gzipSync(payload);
+    res.writeHead(status, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Encoding': 'gzip',
+      Vary: 'Accept-Encoding',
+      ...SECURITY_HEADERS,
+    });
+    res.end(compressed);
+    return;
+  }
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_HEADERS });
-  res.end(JSON.stringify(body));
+  res.end(payload);
 }
 
 const sendError = (res: ServerResponse, error: unknown) => {
@@ -263,7 +279,7 @@ export function createApp(config: BackendConfig = loadConfig(), store: Persisten
         maxAudioBitrate: entitlements.maxAudioBitrate,
       });
       await store.finishJob(jobId, 'SUCCEEDED');
-      sendJson(res, 200, response);
+      sendJson(res, 200, response, req);
     } catch (error) {
       const code = error instanceof ApiError ? error.code : 'RESOLVER_DOWN';
       await store.finishJob(jobId, 'FAILED', code);
@@ -500,9 +516,9 @@ export function createApp(config: BackendConfig = loadConfig(), store: Persisten
     }
   });
 
-  server.headersTimeout = 15_000;
+  server.headersTimeout = 66_000;
   server.requestTimeout = 0; // /download puede tardar: lo acota streamTimeoutMs
-  server.keepAliveTimeout = 5_000;
+  server.keepAliveTimeout = 65_000;
   const cleanupTimer = setInterval(() => {
     store.cleanupRateLimits(new Date(Date.now() - 24 * 60 * 60_000)).catch(() =>
       console.error('[database] no se pudo limpiar rate_limits'),

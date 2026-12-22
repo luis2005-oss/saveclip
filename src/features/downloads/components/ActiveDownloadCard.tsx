@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Platform, View } from 'react-native';
 
 import { platformLabel } from '@/core/config/platforms';
@@ -6,6 +7,9 @@ import { formatBytes, formatEta, formatSpeed } from '@/shared/utils/format';
 
 import { DownloadThumb } from './DownloadThumb';
 import { downloadEngine } from '../services/downloadEngine';
+import { useDownloadProgressStore } from '../store/progress.store';
+import { useQueueStore } from '../store/queue.store';
+import type { QueueItem } from '../store/queue.store';
 
 const STATUS_LABEL = {
   queued: 'En espera',
@@ -13,8 +17,30 @@ const STATUS_LABEL = {
   saving: 'Guardando en galería…',
 };
 
-/** Tarjeta de una descarga activa, con pausa/reanudar/cancelar reales. */
-export function ActiveDownloadCard({ item, position = 1, total = 1 }) {
+type ActiveDownloadCardProps = {
+  itemId?: string;
+  item?: QueueItem;
+  position?: number;
+  total?: number;
+};
+
+/** Tarjeta de una descarga activa, con selectores finos de progreso y React.memo. */
+export const ActiveDownloadCard = memo(function ActiveDownloadCard({
+  itemId,
+  item: itemProp,
+  position = 1,
+  total = 1,
+}: ActiveDownloadCardProps) {
+  const id = itemId ?? itemProp?.id ?? '';
+  const storeItem = useQueueStore((s) => s.items.find((entry) => entry.id === id));
+  const live = useDownloadProgressStore((s) => s.byId[id]);
+  const item = storeItem ?? itemProp;
+
+  if (!item) return null;
+
+  const progress = live?.progress ?? item.progress;
+  const speed = live?.speed ?? item.speed;
+  const eta = live ? live.eta : item.eta;
   const downloading = item.status === 'downloading';
   const paused = item.status === 'paused';
   const saving = item.status === 'saving';
@@ -58,16 +84,16 @@ export function ActiveDownloadCard({ item, position = 1, total = 1 }) {
           </View>
           <View className="mt-1 flex-row items-center justify-between">
             <Text variant="label" className="text-xs text-secondary-500 dark:text-secondary-500">
-              {Math.round(item.progress * 100)}%
+              {Math.round(progress * 100)}%
             </Text>
             <Text variant="caption" tone="muted" numberOfLines={1}>
-              {downloading ? `${formatSpeed(item.speed)}  ${formatEta(item.eta)}` : STATUS_LABEL[item.status] ?? ''}
+              {downloading ? `${formatSpeed(speed)}  ${formatEta(eta)}` : STATUS_LABEL[item.status] ?? ''}
             </Text>
           </View>
         </View>
       </View>
 
-      <ProgressBar value={item.progress} tone="brand" />
+      <ProgressBar value={progress} tone="brand" />
 
       <View className="flex-row items-center justify-between">
         <View className="flex-1 flex-row items-center gap-2">
@@ -85,9 +111,14 @@ export function ActiveDownloadCard({ item, position = 1, total = 1 }) {
               onPress={() => (paused ? downloadEngine.resume(item.id) : downloadEngine.pause(item.id))}
             />
           ) : null}
-          <IconButton icon="close" tone="ghost" accessibilityLabel="Cancelar descarga" onPress={() => downloadEngine.cancel(item.id)} />
+          <IconButton
+            icon="close"
+            tone="ghost"
+            accessibilityLabel="Cancelar descarga"
+            onPress={() => downloadEngine.cancel(item.id)}
+          />
         </View>
       </View>
     </Card>
   );
-}
+});

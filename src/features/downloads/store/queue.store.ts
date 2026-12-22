@@ -5,6 +5,7 @@ import type { DownloadPauseState } from 'expo-file-system';
 import { persistStorage } from '@/core/storage';
 
 import { normalizeAfterRestart } from '../services/queuePolicy';
+import { useDownloadProgressStore } from './progress.store';
 
 export type DownloadStatus = 'queued' | 'downloading' | 'paused' | 'saving';
 
@@ -56,7 +57,10 @@ export const useQueueStore = create<QueueStore>()(
       add: (item) => set((s) => ({ items: [...s.items, item] })),
       update: (id, patch) =>
         set((s) => ({ items: s.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) })),
-      remove: (id) => set((s) => ({ items: s.items.filter((i) => i.id !== id) })),
+      remove: (id) => {
+        useDownloadProgressStore.getState().clearProgress(id);
+        set((s) => ({ items: s.items.filter((i) => i.id !== id) }));
+      },
     }),
     {
       name: 'saveclip.queue',

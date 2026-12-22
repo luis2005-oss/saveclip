@@ -1,7 +1,12 @@
 import { AppError, ErrorCode, toAppError } from '../api/errors';
 import type { AppErrorCode } from '../api/errors';
 
-export type ResolverContext = { url?: string; platform?: string; sniffed?: unknown[] };
+export type ResolverContext = {
+  url?: string;
+  platform?: string;
+  sniffed?: unknown[];
+  signal?: AbortSignal;
+};
 export type ResolverFormat = {
   id: string;
   mediaType: 'video' | 'audio';
@@ -49,6 +54,7 @@ const FINAL_CODES: ReadonlySet<AppErrorCode> = new Set([
   ErrorCode.UNAUTHORIZED,
   ErrorCode.PLAN_REQUIRED,
   ErrorCode.ACCOUNT_SUSPENDED,
+  ErrorCode.CANCELLED,
 ]);
 
 /**

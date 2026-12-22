@@ -9,15 +9,21 @@ import { Icon, Text, showToast } from '@/shared/components';
 /**
  * Campo compacto para pegar un enlace y abrir el flujo de calidades de `onSubmit`.
  */
-export function LinkInputCard({ onSubmit }) {
+export function LinkInputCard({ onSubmit, onPrewarm }) {
   const [url, setUrl] = useState('');
   const [error, setError] = useState(null);
 
   const paste = async () => {
     const text = await Clipboard.getStringAsync();
     if (text) {
-      setUrl(text.trim());
+      const trimmed = text.trim();
+      setUrl(trimmed);
       setError(null);
+      try {
+        onPrewarm?.(validatePageUrl(trimmed));
+      } catch {
+        // El precalentamiento es oportunista; los errores se muestran al pulsar Analizar.
+      }
     }
   };
 

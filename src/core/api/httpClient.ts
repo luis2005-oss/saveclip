@@ -7,6 +7,8 @@ import { AppError } from './errors';
 /** Traduce errores de axios a códigos tipificados (el backend responde { error: { code } }). */
 function mapAxiosError(error) {
   if (error instanceof AppError) return error;
+  if (error?.code === 'ERR_CANCELED' || error?.name === 'AbortError')
+    return new AppError('CANCELLED', undefined, { cause: error });
   if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT')
     return new AppError('TIMEOUT', undefined, { cause: error });
   if (!error.response) return new AppError('NO_NETWORK', undefined, { cause: error });
