@@ -7,8 +7,13 @@ module.exports = ({ config }) => ({
   version: '0.2.0',
   orientation: 'portrait',
   userInterfaceStyle: 'automatic',
+  icon: './assets/icon.png',
   android: {
     package: 'com.saveclip.app',
+    adaptiveIcon: {
+      foregroundImage: './assets/icon.png',
+      backgroundColor: '#FFF5F5',
+    },
     // Solo los permisos de medios que añade el plugin de expo-media-library. Nada más.
     permissions: [],
   },
