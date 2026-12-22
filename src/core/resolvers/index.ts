@@ -21,7 +21,7 @@ const limiter = createRateLimiter({
 export function createResolverChain(provider = env.provider) {
   const isDev = typeof __DEV__ !== 'undefined' && __DEV__;
   if (provider === 'mock' && isDev) return new ResolverChain([createMockResolver()], { limiter });
-  return new ResolverChain([createApiResolver(), createYoutubeDirectResolver()], { limiter });
+  return new ResolverChain([createYoutubeDirectResolver(), createApiResolver()], { limiter });
 }
 
 export const resolverChain = createResolverChain();
