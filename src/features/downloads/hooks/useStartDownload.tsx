@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 import { toAppError, userMessage } from '@/core/api/errors';
 import { usePermissions } from '@/core/permissions';
 import { useSettingsStore } from '@/features/settings/store/settings.store';
-import { showToast } from '@/shared/components';
+import { showFeedbackModal, showToast } from '@/shared/components';
 
 import { downloadEngine } from '../services/downloadEngine';
 
@@ -23,7 +23,7 @@ export function useStartDownload() {
     (job) => {
       try {
         downloadEngine.enqueue({ ...job, albumName });
-        showToast('Añadido a la cola de descargas', 'success');
+        showFeedbackModal('Descargando');
         return 'started';
       } catch (error) {
         showToast(userMessage(toAppError(error).code), 'error');

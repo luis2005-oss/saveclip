@@ -23,7 +23,7 @@ import { downloadEngine, useQueueStore } from '@/features/downloads';
 import { useHistoryStore } from '@/features/history';
 import { useOnboardingStore } from '@/features/onboarding';
 import { useSettingsStore } from '@/features/settings';
-import { ToastHost } from '@/shared/components';
+import { FeedbackModalHost, ToastHost } from '@/shared/components';
 import { useTheme } from '@/shared/theme';
 import { useIncomingLink } from '@/features/explore/hooks/useIncomingLink';
 
@@ -74,6 +74,7 @@ export default function RootLayout() {
           <SafeAreaProvider>
             <ThemedStack />
             <ToastHost />
+            <FeedbackModalHost />
           </SafeAreaProvider>
         </GestureHandlerRootView>
       ) : null}

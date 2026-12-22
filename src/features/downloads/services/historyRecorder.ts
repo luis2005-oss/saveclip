@@ -3,6 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { toAppError } from '@/core/api/errors';
 import { logger } from '@/core/logger';
 import { useHistoryStore } from '@/features/history/store/history.store';
+import { showFeedbackModal } from '@/shared/components';
 
 import type { QueueItem } from '../store/queue.store';
 
@@ -38,6 +39,7 @@ export function recordCompletedHistory(
     filePath: saved.uri,
   });
   Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+  showFeedbackModal('Guardado');
 }
 
 export function recordFailedHistory(id: string, item: QueueItem, error: unknown) {

@@ -14,3 +14,4 @@ export { SectionLabel } from './SectionLabel';
 export { Text } from './Text';
 export { VideoFrameThumbnail } from './VideoFrameThumbnail';
 export { showToast, ToastHost } from './Toast';
+export { FeedbackModalHost, showFeedbackModal } from './FeedbackModal';
