@@ -16,8 +16,7 @@ const rawBuildNumber =
   0;
 
 const isDev = typeof __DEV__ !== 'undefined' && __DEV__;
-const provider =
-  rawProvider === 'real' ? 'real' : !isDev && !rawProvider ? 'real' : 'mock';
+const provider = !isDev ? 'real' : rawProvider === 'real' ? 'real' : 'mock';
 const resolverUrl = (rawResolverUrl || (!isDev ? DEFAULT_PROD_RESOLVER_URL : '')).replace(
   /\/+$/,
   '',
