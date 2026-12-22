@@ -1,8 +1,9 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Switch, TextInput, View } from 'react-native';
+import { Alert, Linking, Switch, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 
+import { checkForAppUpdate } from '@/core/api/appUpdate';
 import { env } from '@/core/config/env';
 import { useAccountStore } from '@/features/account/account.store';
 import { features } from '@/core/config/features';
@@ -47,6 +48,28 @@ export function SettingsScreen() {
   const account = useAccountStore();
   const permission = usePermissions();
   const [album, setAlbum] = useState(s.albumName);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+
+  const checkUpdate = async () => {
+    setCheckingUpdate(true);
+    try {
+      const info = await checkForAppUpdate();
+      if (info.available && info.downloadUrl) {
+        Alert.alert(
+          'Actualización disponible',
+          `Hay una nueva versión (${info.latestTag ?? 'nueva'}) lista para descargar.`,
+          [
+            { text: 'Ahora no', style: 'cancel' },
+            { text: 'Descargar APK', onPress: () => void Linking.openURL(info.downloadUrl!) },
+          ],
+        );
+      } else {
+        showToast('Ya tienes la última versión instalada', 'success');
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const clearCache = async () => {
     const bytes = await clearTmp();
@@ -181,9 +204,19 @@ export function SettingsScreen() {
         <Card className="flex-row items-center justify-between">
           <Text variant="label">Versión</Text>
           <Text tone="muted">
-            {env.appVersion} · {env.provider === 'mock' ? 'motor simulado' : 'motor real'}
+            {env.appVersion}
+            {env.buildNumber ? ` (b${env.buildNumber})` : ''} ·{' '}
+            {env.provider === 'mock' ? 'motor simulado' : 'motor real'}
           </Text>
         </Card>
+
+        <Button
+          label={checkingUpdate ? 'Buscando actualización…' : 'Buscar actualización de la app'}
+          variant="outlined"
+          icon="system-update"
+          loading={checkingUpdate}
+          onPress={() => void checkUpdate()}
+        />
 
         {features.devTools ? (
           <Button variant="outlined" icon="palette" label="Sistema de diseño (dev)" onPress={() => router.push('/dev/design-system')} />

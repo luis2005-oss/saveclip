@@ -48,6 +48,8 @@ module.exports = ({ config }) => ({
   extra: {
     // Variables públicas (todo EXPO_PUBLIC_* queda visible en el bundle: nunca poner secretos).
     provider: process.env.EXPO_PUBLIC_PROVIDER ?? 'mock',
+    resolverUrl: process.env.EXPO_PUBLIC_RESOLVER_URL ?? '',
+    buildNumber: Number(process.env.EXPO_PUBLIC_BUILD_NUMBER ?? 0) || 0,
     eas: { projectId: 'f74edfa3-e5bb-433a-8c36-0085a8cd7f39' },
   },
 });

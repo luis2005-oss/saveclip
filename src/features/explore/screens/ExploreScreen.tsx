@@ -1,10 +1,11 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import {
   ImageBackground,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,6 +20,9 @@ import {
   useDownloadFlow,
   useQueueStore,
 } from '@/features/downloads';
+import { checkForAppUpdate } from '@/core/api/appUpdate';
+import type { AppUpdateInfo } from '@/core/api/appUpdate';
+import { env } from '@/core/config/env';
 import { resolverChain } from '@/core/resolvers';
 import { RecentCard, useHistoryStore } from '@/features/history';
 import { Icon, Screen } from '@/shared/components';
@@ -46,6 +50,14 @@ export function ExploreScreen() {
   const setRecentDownloadsView = useSettingsStore((s) => s.setRecentDownloadsView);
   const recent = entries.filter((e) => e.status === 'completed').slice(0, 10);
   const { begin, modalProps } = useDownloadFlow();
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
+
+  useEffect(() => {
+    if (env.buildNumber <= 0) return;
+    void checkForAppUpdate().then((info) => {
+      if (info.available) setUpdateInfo(info);
+    });
+  }, []);
 
   useEffect(() => {
     if (!params.incomingUrl || !params.incomingTs) return;
@@ -114,6 +126,20 @@ export function ExploreScreen() {
           {recent.length > 0 ? <View style={{ flex: 0.5 }} /> : null}
 
           <View style={{ flex: 1, minHeight: 0 }} className="gap-4 px-5">
+            {updateInfo?.available && updateInfo.downloadUrl ? (
+              <Pressable
+                onPress={() => void Linking.openURL(updateInfo.downloadUrl!)}
+                className="flex-row items-center justify-between rounded-2xl border border-primary-500/40 bg-primary-500/15 px-4 py-3"
+              >
+                <View className="flex-1 flex-row items-center gap-2">
+                  <Icon name="system-update" size={20} color="#FF4757" />
+                  <RNText className="font-label-bold text-xs text-white">
+                    Nueva versión ({updateInfo.latestTag}) disponible
+                  </RNText>
+                </View>
+                <RNText className="font-label-bold text-xs text-primary-500">Actualizar →</RNText>
+              </Pressable>
+            ) : null}
             {queueIds.map((id, index) => (
               <ActiveDownloadCard
                 key={id}

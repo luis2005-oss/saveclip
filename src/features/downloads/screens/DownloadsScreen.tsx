@@ -4,17 +4,28 @@ import { useShallow } from 'zustand/react/shallow';
 import { PLATFORM_LIST } from '@/core/config/platforms';
 import { HistoryRow, useHistoryActions, useHistoryList, useVerifyHistory } from '@/features/history';
 import { Chip, EmptyState, Header, Screen, SearchInput, SectionLabel, Text } from '@/shared/components';
+import type { IconName } from '@/shared/components/Icon';
 
 import { ActiveDownloadCard } from '../components/ActiveDownloadCard';
 import { DownloadFlowModals } from '../components/DownloadFlowModals';
 import { useDownloadFlow } from '../hooks/useDownloadFlow';
 import { useQueueStore } from '../store/queue.store';
 
-const FILTERS = [{ id: 'all', name: 'Todos' }, ...PLATFORM_LIST, { id: 'whatsapp', name: 'WhatsApp' }];
+const FILTERS: Array<{ id: string; name: string; icon?: IconName; color?: string }> = [
+  { id: 'all', name: 'Todos' },
+  ...PLATFORM_LIST.map((p) => ({
+    id: p.id,
+    name: p.name,
+    icon: p.icon as IconName,
+    color: p.color,
+  })),
+  { id: 'whatsapp', name: 'WhatsApp', icon: 'chat', color: '#25D366' },
+];
 const MEDIA_FILTERS = [
   { id: 'all', name: 'Todos' },
   { id: 'video', name: 'Videos' },
   { id: 'audio', name: 'Audio' },
+  { id: 'image', name: 'Imágenes' },
 ];
 
 /** Cola activa y historial con búsqueda, filtros de medio/plataforma y acciones. */
@@ -63,7 +74,15 @@ export function DownloadsScreen() {
           </ScrollView>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2">
             {FILTERS.map((f) => (
-              <Chip key={f.id} label={f.name} selected={list.platform === f.id} onPress={() => list.setPlatform(f.id)} />
+              <Chip
+                key={f.id}
+                label={f.name}
+                icon={f.icon}
+                iconColor={f.color}
+                iconOnly={Boolean(f.icon)}
+                selected={list.platform === f.id}
+                onPress={() => list.setPlatform(f.id)}
+              />
             ))}
           </ScrollView>
 

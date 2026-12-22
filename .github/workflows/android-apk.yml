@@ -15,6 +15,9 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -50,7 +53,8 @@ jobs:
       - name: Expo prebuild (Android)
         env:
           EXPO_PUBLIC_PROVIDER: ${{ vars.EXPO_PUBLIC_PROVIDER || 'real' }}
-          EXPO_PUBLIC_RESOLVER_URL: ${{ vars.EXPO_PUBLIC_RESOLVER_URL || 'https://api.saveclip.app' }}
+          EXPO_PUBLIC_RESOLVER_URL: ${{ vars.EXPO_PUBLIC_RESOLVER_URL || 'https://saveclip-jj3m.onrender.com' }}
+          EXPO_PUBLIC_BUILD_NUMBER: ${{ github.run_number }}
         run: npx expo prebuild --platform android --clean --no-install
 
       - name: Cache Gradle
@@ -66,7 +70,8 @@ jobs:
       - name: Build APK
         env:
           EXPO_PUBLIC_PROVIDER: ${{ vars.EXPO_PUBLIC_PROVIDER || 'real' }}
-          EXPO_PUBLIC_RESOLVER_URL: ${{ vars.EXPO_PUBLIC_RESOLVER_URL || 'https://api.saveclip.app' }}
+          EXPO_PUBLIC_RESOLVER_URL: ${{ vars.EXPO_PUBLIC_RESOLVER_URL || 'https://saveclip-jj3m.onrender.com' }}
+          EXPO_PUBLIC_BUILD_NUMBER: ${{ github.run_number }}
         run: |
           cd android
           chmod +x gradlew
@@ -87,3 +92,12 @@ jobs:
           path: android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish GitHub Release (direct .apk)
+        if: ${{ (inputs.build_type || 'release') == 'release' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.2.0-b${{ github.run_number }}
+          name: SaveClip v0.2.0 (build ${{ github.run_number }})
+          body: APK optimizado (arm64-v8a) conectado al backend en producción.
+          files: android/app/build/outputs/apk/release/app-release.apk
