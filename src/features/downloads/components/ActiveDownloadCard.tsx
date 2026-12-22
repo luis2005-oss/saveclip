@@ -73,7 +73,7 @@ export const ActiveDownloadCard = memo(function ActiveDownloadCard({
             </Text>
             <Text variant="caption" tone="muted" numberOfLines={1}>
               {[
-                item.mediaType === 'audio' ? 'Audio' : 'Video',
+                item.mediaType === 'audio' ? 'Audio' : item.mediaType === 'image' ? 'Imagen' : 'Video',
                 platformLabel(item.platform),
                 item.quality,
                 formatBytes(item.sizeBytes),

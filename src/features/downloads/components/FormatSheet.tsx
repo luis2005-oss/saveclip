@@ -56,7 +56,15 @@ export function FormatSheet({
         : [],
     [info],
   );
-  const [mediaType, setMediaType] = useState<'video' | 'audio'>('video');
+  const [mediaType, setMediaType] = useState<'video' | 'audio' | 'image'>('video');
+  const hasImages = useMemo(
+    () => formats.some((format) => format.mediaType === 'image'),
+    [formats],
+  );
+  const tabs = useMemo(
+    () => (hasImages ? (['video', 'audio', 'image'] as const) : (['video', 'audio'] as const)),
+    [hasImages],
+  );
   const visibleFormats = useMemo(
     () => formats.filter((format) => format.mediaType === mediaType),
     [formats, mediaType],
@@ -71,12 +79,27 @@ export function FormatSheet({
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!info) return;
+    const hasVideo = formats.some((f) => f.mediaType === 'video');
+    if (!hasVideo && formats.some((f) => f.mediaType === 'image')) {
+      setMediaType('image');
+    } else {
+      setMediaType('video');
+    }
+  }, [info, formats]);
+
+  useEffect(() => {
     if (downloadableFormats.length) {
       // Recompute the preferred format when the available formats or preference changes.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setSelectedId(
-        pickFormat(downloadableFormats, mediaType === 'video' ? defaultQuality : 'best')?.id ?? null,
+        pickFormat(
+          downloadableFormats,
+          mediaType === 'video' ? defaultQuality : 'best',
+        )?.id ?? downloadableFormats[0]?.id ?? null,
       );
+    } else {
+      setSelectedId(null);
     }
   }, [downloadableFormats, defaultQuality, mediaType]);
 
@@ -122,14 +145,15 @@ export function FormatSheet({
         {status === 'ready' && info ? (
           <View className="gap-4">
             <View className="flex-row rounded-2xl bg-background p-1 dark:bg-background-dark">
-              {(['video', 'audio'] as const).map((type) => {
+              {tabs.map((type) => {
                 const active = mediaType === type;
+                const label = type === 'video' ? 'Video' : type === 'audio' ? 'Audio' : 'Imagen';
                 return (
                   <Pressable
                     key={type}
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
-                    accessibilityLabel={type === 'video' ? 'Formatos de video' : 'Formatos de audio'}
+                    accessibilityLabel={`Formatos de ${label.toLowerCase()}`}
                     onPress={() => setMediaType(type)}
                     className={cn(
                       'min-h-11 flex-1 items-center justify-center rounded-xl',
@@ -140,7 +164,7 @@ export function FormatSheet({
                       variant="label"
                       className={cn(active && 'text-white dark:text-white')}
                     >
-                      {type === 'video' ? 'Video' : 'Audio'}
+                      {label}
                     </Text>
                   </Pressable>
                 );
@@ -164,7 +188,7 @@ export function FormatSheet({
                 <Text variant="caption" tone="muted">
                   {[
                     formatDuration(info.duration),
-                    `${visibleFormats.length} ${mediaType === 'video' ? 'calidades' : 'formatos'}`,
+                    `${visibleFormats.length} ${mediaType === 'video' ? 'calidades' : mediaType === 'audio' ? 'formatos' : 'imágenes'}`,
                   ]
                     .filter(Boolean)
                     .join(' • ')}
@@ -174,7 +198,11 @@ export function FormatSheet({
 
             <View className="gap-3">
               <Text variant="label" tone="muted" className="text-[11px] uppercase tracking-widest">
-                {mediaType === 'video' ? 'Resolución' : 'Formato y calidad'}
+                {mediaType === 'video'
+                  ? 'Resolución'
+                  : mediaType === 'audio'
+                    ? 'Formato y calidad'
+                    : 'Imágenes disponibles'}
               </Text>
               {visibleFormats.length > 0 ? (
                 <ScrollView style={{ maxHeight: 220 }} showsVerticalScrollIndicator={false}>
@@ -226,7 +254,9 @@ export function FormatSheet({
                           >
                             {format.mediaType === 'audio'
                               ? format.ext?.toUpperCase()
-                              : format.quality ?? qualityLabel(format.height)}
+                              : format.mediaType === 'image'
+                                ? format.quality
+                                : format.quality ?? qualityLabel(format.height)}
                           </Text>
                           <Text variant="caption" tone="muted" className="text-[11px]">
                             {format.mediaType === 'audio' && format.bitrate
@@ -242,12 +272,14 @@ export function FormatSheet({
                 <Text variant="caption" tone="muted">
                   {mediaType === 'audio'
                     ? 'No se encontró una pista de audio disponible.'
-                    : 'No hay resoluciones de video disponibles.'}
+                    : mediaType === 'image'
+                      ? 'No se encontraron imágenes disponibles.'
+                      : 'No hay resoluciones de video disponibles.'}
                 </Text>
               )}
             </View>
 
-            {selected && !selected.hasAudio ? (
+            {selected && selected.mediaType === 'video' && !selected.hasAudio ? (
               <View className="flex-row items-center gap-2">
                 <Icon name="volume-off" size={16} color="#FFA502" />
                 <Text variant="caption" tone="muted" className="flex-1">

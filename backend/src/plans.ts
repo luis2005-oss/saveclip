@@ -28,7 +28,7 @@ export function entitlementsForRole(
     role: effectiveRole,
     platforms: paid
       ? ['youtube', 'tiktok', 'instagram', 'facebook', 'whatsapp']
-      : ['youtube', 'instagram', 'facebook'],
+      : ['youtube', 'tiktok', 'instagram', 'facebook'],
     maxVideoHeight: paid
       ? (premiumLimits?.maxHeight ?? null)
       : (freeLimits?.maxHeight ?? config.freeMaxVideoHeight),
@@ -41,7 +41,7 @@ export function entitlementsForRole(
 }
 
 export function assertPlatformAllowed(role: AccountRole, platform: string) {
-  if (role === 'FREE' && ['tiktok', 'whatsapp'].includes(platform)) {
+  if (role === 'FREE' && platform === 'whatsapp') {
     throw new ApiError('PLAN_REQUIRED');
   }
 }

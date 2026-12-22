@@ -55,6 +55,15 @@ export interface YtdlpInfo {
   duration?: number;
   thumbnail?: string;
   formats?: YtdlpFormat[];
+  thumbnails?: Array<{ url?: string; width?: number; height?: number }>;
+  entries?: Array<{
+    id?: string;
+    title?: string;
+    url?: string;
+    ext?: string;
+    thumbnail?: string;
+    formats?: YtdlpFormat[];
+  }>;
 }
 
 export interface StreamSelection {
@@ -65,7 +74,7 @@ export interface StreamSelection {
 
 export interface ResolveFormat {
   id: string;
-  mediaType: 'video' | 'audio';
+  mediaType: 'video' | 'audio' | 'image';
   height: number | null;
   bitrate?: number | null;
   sizeBytes: number | null;
@@ -79,7 +88,7 @@ export interface ResolveFormat {
 
 export interface LockedResolveFormat {
   id: string;
-  mediaType: 'video' | 'audio';
+  mediaType: 'video' | 'audio' | 'image';
   height: number | null;
   bitrate?: number | null;
   sizeBytes: number | null;

@@ -280,13 +280,6 @@ export function createFastifyApp(
     const { url: pageUrl } = validatePageUrl(body.url);
     const platform = platformOf(hostOf(pageUrl));
     if (!platform) throw new ApiError('UNSUPPORTED_PLATFORM');
-    if (platform === 'tiktok') {
-      assertPlatformAllowed(account.effectiveRole, platform);
-      throw new ApiError(
-        'NOT_AVAILABLE',
-        'Para descargar tus publicaciones, conecta tu cuenta y solicita una exportación oficial de TikTok.',
-      );
-    }
     assertPlatformAllowed(account.effectiveRole, platform);
 
     const jobId =
@@ -413,9 +406,6 @@ export function createFastifyApp(
     const { url: pageUrl } = validatePageUrl(payload.u);
     const platform = platformOf(hostOf(pageUrl));
     if (!platform || payload.p !== platform) throw new ApiError('INVALID_TOKEN');
-    if (platform === 'tiktok') {
-      throw new ApiError('NOT_AVAILABLE', 'TikTok solo admite descargas desde tu exportación oficial.');
-    }
     const account = await store.getAccount(payload.uid);
     if (!account) throw new ApiError('UNAUTHORIZED');
     if (account.status !== 'ACTIVE') throw new ApiError('ACCOUNT_SUSPENDED');

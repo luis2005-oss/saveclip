@@ -255,6 +255,71 @@ export function buildResolveResponse(
       }
     }
   }
+
+  // Imágenes (carruseles/fotos de TikTok/Instagram o portada del video)
+  const imageExtMime: Record<string, { ext: string; mime: string }> = {
+    jpg: { ext: 'jpg', mime: 'image/jpeg' },
+    jpeg: { ext: 'jpg', mime: 'image/jpeg' },
+    png: { ext: 'png', mime: 'image/png' },
+    webp: { ext: 'webp', mime: 'image/webp' },
+  };
+  const seenImageUrls = new Set<string>();
+  let imageIndex = 1;
+
+  for (const f of (info.formats ?? []).filter(usable)) {
+    const extKey = (f.ext ?? '').toLowerCase();
+    const mapped = imageExtMime[extKey];
+    if (mapped && f.vcodec === 'none' && f.acodec === 'none' && isSafeMediaUrl(f.url) && !seenImageUrls.has(f.url)) {
+      seenImageUrls.add(f.url);
+      formats.push({
+        id: `image-${imageIndex}`,
+        mediaType: 'image',
+        height: f.height ?? null,
+        sizeBytes: sizeOf(f, info.duration),
+        mime: mapped.mime,
+        ext: mapped.ext,
+        hasAudio: false,
+        url: f.url,
+        mode: 'direct',
+      });
+      imageIndex += 1;
+    }
+  }
+
+  for (const entry of info.entries ?? []) {
+    const extKey = (entry.ext ?? '').toLowerCase();
+    const mapped = imageExtMime[extKey];
+    if (mapped && entry.url && isSafeMediaUrl(entry.url) && !seenImageUrls.has(entry.url)) {
+      seenImageUrls.add(entry.url);
+      formats.push({
+        id: `image-${imageIndex}`,
+        mediaType: 'image',
+        height: null,
+        sizeBytes: null,
+        mime: mapped.mime,
+        ext: mapped.ext,
+        hasAudio: false,
+        url: entry.url,
+        mode: 'direct',
+      });
+      imageIndex += 1;
+    }
+  }
+
+  if (imageIndex === 1 && typeof info.thumbnail === 'string' && isSafeMediaUrl(info.thumbnail)) {
+    formats.push({
+      id: 'image-cover',
+      mediaType: 'image',
+      height: null,
+      sizeBytes: null,
+      mime: 'image/jpeg',
+      ext: 'jpg',
+      hasAudio: false,
+      url: info.thumbnail,
+      mode: 'direct',
+    });
+  }
+
   if (formats.length === 0 && lockedFormats.length === 0) throw new ApiError('NOT_AVAILABLE');
 
   const thumb =
@@ -267,19 +332,25 @@ export function buildResolveResponse(
     title: String(info.title ?? 'Video').slice(0, 300),
     thumbnail: thumb,
     duration: Number.isFinite(info.duration) ? info.duration : null,
-    formats: formats.map((f) => ({
+    formats: formats.map((f, idx) => ({
       ...f,
       quality:
         f.mediaType === 'audio'
           ? `${f.ext.toUpperCase()} · ${f.bitrate} kbps`
-          : qualityName(f.height!),
+          : f.mediaType === 'image'
+            ? f.id === 'image-cover'
+              ? 'Portada JPG'
+              : `Imagen ${idx + 1}`
+            : qualityName(f.height!),
     })),
     lockedFormats: lockedFormats.map((f) => ({
       ...f,
       quality:
         f.mediaType === 'audio'
           ? `${f.ext!.toUpperCase()} · ${f.bitrate} kbps`
-          : qualityName(f.height!),
+          : f.mediaType === 'image'
+            ? 'Imagen'
+            : qualityName(f.height!),
     })),
   };
 }

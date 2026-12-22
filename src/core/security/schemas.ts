@@ -8,7 +8,7 @@ const mime = z.string().regex(/^(video|audio|image)\/[\w.+-]+$/i);
 
 const lockedFormatSchema = z.object({
   id: z.string().min(1).max(64),
-  mediaType: z.enum(['video', 'audio']),
+  mediaType: z.enum(['video', 'audio', 'image']),
   height: z.number().int().min(0).max(4320).nullable(),
   bitrate: z.number().int().min(1).max(512).nullish(),
   sizeBytes: z.number().int().nonnegative().nullable(),
@@ -18,7 +18,7 @@ const lockedFormatSchema = z.object({
 
 export const formatSchema = z.object({
   id: z.string().min(1).max(64),
-  mediaType: z.enum(['video', 'audio']).default('video'),
+  mediaType: z.enum(['video', 'audio', 'image']).default('video'),
   height: z.number().int().min(0).max(4320).nullish(),
   bitrate: z.number().int().min(1).max(512).nullish(),
   sizeBytes: z.number().int().nonnegative().nullish(),

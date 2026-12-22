@@ -2,10 +2,15 @@ import { useRouter } from 'expo-router';
 import { useEffect } from 'react';
 import { useShareIntentContext } from 'expo-share-intent';
 
-import { getTikTokIncomingUrl, TIKTOK_LINK_INVALID_MESSAGE } from '@/core/security/incomingLink';
+import { toAppError, userMessage } from '@/core/api/errors';
+import { extractFirstUrlFromText } from '@/core/security/incomingLink';
+import { validatePageUrl } from '@/core/security/validateUrl';
 import { showToast } from '@/shared/components';
 
-/** Recibe enlaces compartidos desde Android y los abre en el navegador oficial de TikTok. */
+/**
+ * Recibe enlaces compartidos desde cualquier app en Android (YouTube, TikTok, Instagram, Facebook)
+ * y abre directamente la hoja de opciones de descarga sin navegar a sitios externos.
+ */
 export function useIncomingLink() {
   const router = useRouter();
   const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntentContext();
@@ -13,12 +18,21 @@ export function useIncomingLink() {
   useEffect(() => {
     if (!hasShareIntent) return;
 
-    const url = getTikTokIncomingUrl(shareIntent.webUrl ?? shareIntent.text);
-    if (url) {
-      router.push({ pathname: '/browser/[platform]', params: { platform: 'tiktok', url } });
-    } else {
-      showToast(TIKTOK_LINK_INVALID_MESSAGE, 'error');
+    try {
+      const rawUrl = extractFirstUrlFromText(shareIntent.webUrl ?? shareIntent.text);
+      const { url, platform } = validatePageUrl(rawUrl);
+      router.replace({
+        pathname: '/(tabs)/explore',
+        params: {
+          incomingUrl: url,
+          incomingPlatform: platform,
+          incomingTs: String(Date.now()),
+        },
+      });
+    } catch (error) {
+      showToast(userMessage(toAppError(error).code), 'error');
+    } finally {
+      resetShareIntent(true);
     }
-    resetShareIntent(true);
   }, [hasShareIntent, resetShareIntent, router, shareIntent.text, shareIntent.webUrl]);
 }

@@ -15,7 +15,7 @@ const isMimeAllowed = (mime: string) =>
 
 function checkResponse(
   result: { status?: number; mimeType?: string | null } | undefined,
-  mediaType: 'video' | 'audio',
+  mediaType: 'video' | 'audio' | 'image',
 ) {
   const status = result?.status ?? 0;
   const mime = result?.mimeType ?? '';

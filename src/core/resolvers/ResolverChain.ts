@@ -9,7 +9,7 @@ export type ResolverContext = {
 };
 export type ResolverFormat = {
   id: string;
-  mediaType: 'video' | 'audio';
+  mediaType: 'video' | 'audio' | 'image';
   height?: number | null;
   bitrate?: number | null;
   quality?: string;
@@ -22,7 +22,7 @@ export type ResolverFormat = {
 };
 export type LockedResolverFormat = {
   id: string;
-  mediaType: 'video' | 'audio';
+  mediaType: 'video' | 'audio' | 'image';
   height?: number | null;
   bitrate?: number | null;
   quality: string;

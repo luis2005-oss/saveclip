@@ -195,10 +195,13 @@ test('FREE: /resolve limita video a 720p y audio a 192 kbps', async () => {
   assert.ok(data.lockedFormats.every((f) => !('url' in f)));
 });
 
-test('FREE: rechaza TikTok incluso si la URL es válida', async () => {
+test('FREE: resuelve TikTok directamente con tope de plan Free', async () => {
   const res = await post({ url: 'https://www.tiktok.com/@a/video/7300' });
-  assert.equal(res.status, 403);
-  assert.equal((await res.json()).error.code, 'PLAN_REQUIRED');
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.platform, 'tiktok');
+  assert.ok(data.formats.some((f) => f.mediaType === 'audio'));
+  assert.ok(data.formats.some((f) => f.mediaType === 'image'));
 });
 
 test('FREE: requiere autorización TikTok y rechaza plataformas o calidades premium', async () => {
@@ -337,11 +340,14 @@ test('GET /download: invalida formatos premium si el rol volvió a FREE', async 
   });
 });
 
-test('POST /resolve: TikTok requiere una exportación oficial, no resolución directa', async () => {
+test('POST /resolve: TikTok resuelve formatos directos de video, audio e imagen', async () => {
   await asRole('PREMIUM', async () => {
     const response = await post({ url: 'https://www.tiktok.com/@a/video/7300' });
-    assert.equal(response.status, 404);
-    assert.equal((await response.json()).error.code, 'NOT_AVAILABLE');
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.ok(data.formats.some((f) => f.mediaType === 'video'));
+    assert.ok(data.formats.some((f) => f.mediaType === 'audio'));
+    assert.ok(data.formats.some((f) => f.mediaType === 'image'));
   });
 });
 

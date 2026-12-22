@@ -6,7 +6,7 @@ import { logger } from '@/core/logger';
 
 type ActivityInput = {
   platform: string;
-  mediaType: 'video' | 'audio';
+  mediaType: 'video' | 'audio' | 'image';
   height: number | null;
   bitrate: number | null;
   sizeBytes: number | null;

@@ -13,7 +13,7 @@ export interface QueueItem {
   id: string;
   pageUrl: string;
   platform: 'youtube' | 'facebook' | 'tiktok' | 'instagram';
-  mediaType: 'video' | 'audio';
+  mediaType: 'video' | 'audio' | 'image';
   title: string;
   thumbnail: string | null;
   duration: number | null;

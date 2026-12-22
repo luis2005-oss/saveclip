@@ -1,5 +1,5 @@
-import { useRouter } from 'expo-router';
-import { useCallback } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
@@ -21,10 +21,9 @@ import {
 } from '@/features/downloads';
 import { resolverChain } from '@/core/resolvers';
 import { RecentCard, useHistoryStore } from '@/features/history';
-import { Icon, Screen, showToast } from '@/shared/components';
+import { Icon, Screen } from '@/shared/components';
 import { useSettingsStore } from '@/features/settings/store/settings.store';
 import { useTheme } from '@/shared/theme';
-import { getTikTokIncomingUrl, TIKTOK_LINK_INVALID_MESSAGE } from '@/core/security/incomingLink';
 
 import { AppHeader } from '../components/AppHeader';
 import { CompatChips, HomeActions } from '../components/CompatChips';
@@ -33,6 +32,12 @@ import { LinkInputCard } from '../components/LinkInputCard';
 /** Inicio: navegación social, buscador de enlaces, cola y descargas recientes. */
 export function ExploreScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{
+    incomingUrl?: string;
+    incomingPlatform?: string;
+    incomingTs?: string;
+  }>();
+  const handledShareRef = useRef<string | null>(null);
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const queueIds = useQueueStore(useShallow((s) => s.items.map((item) => item.id)));
@@ -41,24 +46,21 @@ export function ExploreScreen() {
   const setRecentDownloadsView = useSettingsStore((s) => s.setRecentDownloadsView);
   const recent = entries.filter((e) => e.status === 'completed').slice(0, 10);
   const { begin, modalProps } = useDownloadFlow();
+
+  useEffect(() => {
+    if (!params.incomingUrl || !params.incomingTs) return;
+    if (handledShareRef.current === params.incomingTs) return;
+    handledShareRef.current = params.incomingTs;
+    begin({ url: params.incomingUrl, platform: params.incomingPlatform });
+  }, [params.incomingUrl, params.incomingPlatform, params.incomingTs, begin]);
+
   const submitLink = useCallback(
     ({ url, platform }) => {
-      if (platform !== 'tiktok') {
-        begin({ url, platform });
-        return;
-      }
-
-      const safeUrl = getTikTokIncomingUrl(url);
-      if (safeUrl) {
-        router.push({ pathname: '/browser/[platform]', params: { platform, url: safeUrl } });
-      } else {
-        showToast(TIKTOK_LINK_INVALID_MESSAGE, 'error');
-      }
+      begin({ url, platform });
     },
-    [begin, router],
+    [begin],
   );
   const prewarmLink = useCallback(({ url, platform }) => {
-    if (platform === 'tiktok') return;
     void resolverChain.resolve({ url, platform }).catch(() => {});
   }, []);
   const recentCards = (
