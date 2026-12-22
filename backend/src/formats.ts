@@ -35,7 +35,7 @@ const AUDIO_OUTPUTS = [
 ] as const;
 
 export const snapHeight = (h: number) =>
-  STANDARD.find((s) => Math.abs(s - h) / s <= 0.15) ?? h;
+  STANDARD.find((s) => Math.abs(s - h) / s <= 0.22) ?? h;
 
 function formatHeight(f: YtdlpFormat): number {
   const w = f.width ?? 0;
