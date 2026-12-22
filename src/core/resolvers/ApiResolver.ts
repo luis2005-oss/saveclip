@@ -52,7 +52,24 @@ export function createApiResolver({
     if (signal?.aborted) throw new AppError('CANCELLED');
     const headers = await authorize();
     if (signal?.aborted) throw new AppError('CANCELLED');
-    const { data } = await http.post('/resolve', { url }, { headers, signal });
+
+    let data: unknown;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const response = await http.post('/resolve', { url }, { headers, signal });
+        data = response.data;
+        break;
+      } catch (error) {
+        const appError = error instanceof AppError ? error : null;
+        const retryable =
+          attempt === 0 &&
+          !signal?.aborted &&
+          (appError?.code === 'TIMEOUT' || appError?.code === 'RESOLVER_DOWN');
+        if (!retryable) throw error;
+        await new Promise((r) => setTimeout(r, 800));
+      }
+    }
+
     const result = parseResolveResult(data);
 
     const allowHttpHosts = devHttpHosts();
@@ -85,11 +102,24 @@ export function createApiResolver({
         return cached.result;
       }
 
-      // Si hay una petición en curso sin señal de cancelación propia (p. ej. precalentamiento),
-      // reutilizamos la misma promesa para evitar doble POST /resolve.
-      if (!ctx.signal) {
-        const pending = inflight.get(url);
-        if (pending) return pending;
+      const pending = inflight.get(url);
+      if (pending) {
+        if (!ctx.signal) return pending;
+        return new Promise<ResolverResult>((resolve, reject) => {
+          const onAbort = () => reject(new AppError('CANCELLED'));
+          if (ctx.signal?.aborted) return onAbort();
+          ctx.signal?.addEventListener('abort', onAbort, { once: true });
+          pending.then(
+            (res) => {
+              ctx.signal?.removeEventListener('abort', onAbort);
+              resolve(res);
+            },
+            (err) => {
+              ctx.signal?.removeEventListener('abort', onAbort);
+              reject(err);
+            },
+          );
+        });
       }
 
       const promise = fetchAndParse(url, ctx.signal)
@@ -105,7 +135,7 @@ export function createApiResolver({
           if (inflight.get(url) === promise) inflight.delete(url);
         });
 
-      if (!ctx.signal) inflight.set(url, promise);
+      inflight.set(url, promise);
       return promise;
     },
   };

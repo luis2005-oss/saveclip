@@ -54,6 +54,9 @@ export function ExploreScreen() {
   const [updateProgress, setUpdateProgress] = useState<number | null>(null);
 
   useEffect(() => {
+    if (env.resolverUrl) {
+      fetch(`${env.resolverUrl}/health`).catch(() => {});
+    }
     if (env.buildNumber <= 0) return;
     void checkForAppUpdate().then((info) => {
       if (info.available) setUpdateInfo(info);

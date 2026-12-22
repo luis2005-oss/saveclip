@@ -1,0 +1,172 @@
+import { hostOf, isSafeMediaUrl, platformOf } from './allowlist.ts';
+import type { YtdlpFormat, YtdlpInfo } from './types.ts';
+
+const SHORT_TIKTOK_HOST_RE = /^(?:vm|vt|m)\.tiktok\.com$/i;
+const TIKTOK_LOGIN_OR_HOME_RE = /^https:\/\/(?:www\.|m\.)?tiktok\.com\/(?:login|explore|foryou)?\/?(?:\?.*)?$/i;
+const TIKTOK_PHOTO_RE = /\/photo\/\d+/i;
+
+const BROWSER_UA =
+  'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
+
+export function isTikTokUrl(url: string): boolean {
+  return platformOf(hostOf(url)) === 'tiktok';
+}
+
+export function isTikTokShortUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return SHORT_TIKTOK_HOST_RE.test(parsed.hostname) || parsed.pathname.startsWith('/t/');
+  } catch {
+    return false;
+  }
+}
+
+export function isTikTokLoginOrPhoto(url: string): boolean {
+  return TIKTOK_LOGIN_OR_HOME_RE.test(url) || TIKTOK_PHOTO_RE.test(url);
+}
+
+/**
+ * Expande enlaces cortos de TikTok (vm.tiktok.com, vt.tiktok.com, /t/...) validando
+ * cada salto contra la allowlist para evitar SSRF.
+ */
+export async function expandTikTokShortUrl(
+  url: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  if (!isTikTokShortUrl(url)) return url;
+  let current = url;
+  for (let hop = 0; hop < 4; hop += 1) {
+    try {
+      const res = await fetchImpl(current, {
+        method: 'HEAD',
+        redirect: 'manual',
+        headers: { 'User-Agent': BROWSER_UA },
+        signal: AbortSignal.timeout(4000),
+      });
+      const location = res.headers.get('location');
+      if (!location || res.status < 300 || res.status >= 400) break;
+      const next = new URL(location, current).toString();
+      if (!isSafeMediaUrl(next) || !isTikTokUrl(next)) break;
+      current = next;
+      if (!isTikTokShortUrl(current)) break;
+    } catch {
+      break;
+    }
+  }
+  return current;
+}
+
+interface TikwmResponse {
+  code?: number;
+  data?: {
+    id?: string | number;
+    title?: string;
+    cover?: string;
+    duration?: number;
+    play?: string;
+    hdplay?: string;
+    size?: number;
+    hd_size?: number;
+    music?: string;
+    music_info?: { play?: string };
+    images?: unknown[];
+  };
+}
+
+/** Convierte una respuesta de TikWM a un objeto YtdlpInfo compatible con buildResolveResponse. */
+export function tikwmToYtdlpInfo(payload: TikwmResponse): YtdlpInfo | null {
+  if (!payload || payload.code !== 0 || !payload.data) return null;
+  const d = payload.data;
+  const formats: YtdlpFormat[] = [];
+
+  if (typeof d.hdplay === 'string' && isSafeMediaUrl(d.hdplay)) {
+    formats.push({
+      format_id: 'tikwm-hd',
+      url: d.hdplay,
+      ext: 'mp4',
+      height: 1080,
+      width: 1080,
+      vcodec: 'h264',
+      acodec: 'aac',
+      filesize: typeof d.hd_size === 'number' && d.hd_size > 0 ? d.hd_size : undefined,
+    });
+  }
+
+  if (typeof d.play === 'string' && isSafeMediaUrl(d.play)) {
+    formats.push({
+      format_id: 'tikwm-sd',
+      url: d.play,
+      ext: 'mp4',
+      height: 720,
+      width: 720,
+      vcodec: 'h264',
+      acodec: 'aac',
+      filesize: typeof d.size === 'number' && d.size > 0 ? d.size : undefined,
+    });
+  }
+
+  const musicUrl =
+    typeof d.music === 'string' && isSafeMediaUrl(d.music)
+      ? d.music
+      : typeof d.music_info?.play === 'string' && isSafeMediaUrl(d.music_info.play)
+        ? d.music_info.play
+        : null;
+  if (musicUrl) {
+    formats.push({
+      format_id: 'tikwm-audio',
+      url: musicUrl,
+      ext: 'mp3',
+      vcodec: 'none',
+      acodec: 'mp3',
+      abr: 128,
+    });
+  }
+
+  if (Array.isArray(d.images)) {
+    d.images.forEach((img, index) => {
+      if (typeof img === 'string' && isSafeMediaUrl(img)) {
+        formats.push({
+          format_id: `tikwm-img-${index + 1}`,
+          url: img,
+          ext: 'jpg',
+        });
+      }
+    });
+  }
+
+  if (formats.length === 0) return null;
+
+  return {
+    id: d.id !== undefined ? String(d.id) : 'tiktok',
+    title: typeof d.title === 'string' && d.title.trim() ? d.title.trim() : 'Video de TikTok',
+    duration: typeof d.duration === 'number' && d.duration > 0 ? d.duration : undefined,
+    thumbnail: typeof d.cover === 'string' && isSafeMediaUrl(d.cover) ? d.cover : undefined,
+    formats,
+  };
+}
+
+/**
+ * Resuelve enlaces de TikTok (incluidos enlaces cortos vm.tiktok.com y carruseles /photo/)
+ * cuando yt-dlp falla desde IPs de datacenter o recibe Unsupported URL.
+ */
+export async function resolveTikTokFallback(
+  url: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<YtdlpInfo | null> {
+  try {
+    const endpoint = `https://www.tikwm.com/api/?url=${encodeURIComponent(url)}&hd=1`;
+    const res = await fetchImpl(endpoint, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': BROWSER_UA,
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as TikwmResponse;
+    return tikwmToYtdlpInfo(json);
+  } catch {
+    return null;
+  }
+}

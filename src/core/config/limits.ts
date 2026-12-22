@@ -2,7 +2,7 @@
 export const LIMITS = {
   maxConcurrentDownloads: 2,
   maxFileBytes: 2 * 1024 * 1024 * 1024, // 2 GB por archivo
-  resolveTimeoutMs: 35_000,
+  resolveTimeoutMs: 65_000,
   resolveMaxPerMinute: 8,
   resolveMinIntervalMs: 1_500,
   downloadRetries: 2,

@@ -5,6 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { ApiError, mapYtdlpError } from './errors.ts';
+import {
+  expandTikTokShortUrl,
+  isTikTokLoginOrPhoto,
+  isTikTokUrl,
+  resolveTikTokFallback,
+} from './tiktokFallback.ts';
 import type { BackendConfig, YtdlpInfo } from './types.ts';
 
 /**
@@ -83,6 +89,17 @@ export function createInfoProvider(config: BackendConfig) {
     try {
       const ytdlpCacheDir = join(tmpdir(), 'saveclip-ytdlp-cache');
       const isYoutube = /(?:youtube\.com|youtu\.be)/i.test(url);
+      const isTikTok = isTikTokUrl(url);
+      let targetUrl = url;
+
+      if (isTikTok) {
+        targetUrl = await expandTikTokShortUrl(url);
+        if (isTikTokLoginOrPhoto(targetUrl)) {
+          const fallback = await resolveTikTokFallback(url);
+          if (fallback) return fallback;
+        }
+      }
+
       const args = [
         '-J',
         '--no-playlist',
@@ -104,12 +121,19 @@ export function createInfoProvider(config: BackendConfig) {
         '--socket-timeout',
         '8',
         '--',
-        url,
+        targetUrl,
       ];
-      const out = await runCapture(config.ytdlpBin, args, { timeoutMs: config.resolveTimeoutMs });
       try {
+        const out = await runCapture(config.ytdlpBin, args, { timeoutMs: config.resolveTimeoutMs });
         return JSON.parse(out) as YtdlpInfo;
-      } catch {
+      } catch (err) {
+        if (isTikTok) {
+          const fallback =
+            (await resolveTikTokFallback(targetUrl)) ??
+            (targetUrl !== url ? await resolveTikTokFallback(url) : null);
+          if (fallback) return fallback;
+        }
+        if (err instanceof ApiError) throw err;
         throw new ApiError('RESOLVER_DOWN');
       }
     } finally {
