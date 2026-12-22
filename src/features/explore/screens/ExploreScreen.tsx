@@ -30,6 +30,7 @@ import { useTheme } from '@/shared/theme';
 
 import { AppHeader } from '../components/AppHeader';
 import { CompatChips, HomeActions } from '../components/CompatChips';
+import { EmberOverlay } from '../components/EmberOverlay';
 import { LinkInputCard } from '../components/LinkInputCard';
 
 /** Inicio: navegación social, buscador de enlaces, cola y descargas recientes. */
@@ -122,6 +123,7 @@ export function ExploreScreen() {
           locations={[0, 0.72, 1]}
           style={StyleSheet.absoluteFill}
         />
+        <EmberOverlay />
       </ImageBackground>
 
       <Screen padded={false} transparent edges={[]}>
