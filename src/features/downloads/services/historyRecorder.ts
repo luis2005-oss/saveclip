@@ -3,7 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { toAppError } from '@/core/api/errors';
 import { logger } from '@/core/logger';
 import { useHistoryStore } from '@/features/history/store/history.store';
-import { showFeedbackModal } from '@/shared/components';
+import { showFeedbackModal } from '@/shared/feedbackBus';
 
 import type { QueueItem } from '../store/queue.store';
 

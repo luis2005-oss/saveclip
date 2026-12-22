@@ -8,16 +8,11 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { subscribeFeedbackModal } from '../feedbackBus';
 import { Icon } from './Icon';
 import { Text } from './Text';
 
-type Listener = (label: string) => void;
-let listener: Listener | null = null;
-
-/** Muestra un modal compacto con check animado y texto (ej. "Guardado" o "Descargando"). */
-export function showFeedbackModal(label: string) {
-  listener?.(label);
-}
+export { showFeedbackModal } from '../feedbackBus';
 
 export function FeedbackModalHost() {
   const [label, setLabel] = useState<string | null>(null);
@@ -26,7 +21,7 @@ export function FeedbackModalHost() {
   const checkScale = useSharedValue(0);
 
   useEffect(() => {
-    listener = (nextLabel) => {
+    return subscribeFeedbackModal((nextLabel) => {
       if (timerRef.current) clearTimeout(timerRef.current);
       setLabel(nextLabel);
       scale.value = 0.75;
@@ -39,11 +34,7 @@ export function FeedbackModalHost() {
       timerRef.current = setTimeout(() => {
         setLabel(null);
       }, 1400);
-    };
-    return () => {
-      listener = null;
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
+    });
   }, [checkScale, scale]);
 
   const cardStyle = useAnimatedStyle(() => ({
