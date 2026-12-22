@@ -71,9 +71,13 @@ jobs:
           cd android
           chmod +x gradlew
           if [ "${{ inputs.build_type }}" = "debug" ]; then
-            ./gradlew assembleDebug --no-daemon
+            ./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a --no-daemon
           else
-            ./gradlew assembleRelease --no-daemon
+            ./gradlew assembleRelease \
+              -PreactNativeArchitectures=arm64-v8a \
+              -Pandroid.enableShrinkResourcesInReleaseBuilds=true \
+              -Pexpo.useLegacyPackaging=true \
+              --no-daemon
           fi
 
       - name: Upload APK artifact
