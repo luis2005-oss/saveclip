@@ -113,6 +113,34 @@ test('formats: usa una pista progresiva solo cuando conserva bitrate y códecs p
   assert.equal(maxQualitySelection?.audio?.url, 'https://cdn.example/audio');
 });
 
+test('formats: detecta calidades en videos verticales (Reels) y formatos sd/hd de Facebook sin altura', () => {
+  const info = {
+    formats: [
+      {
+        format_id: 'hd',
+        url: 'https://video.fbcdn.net/reel-hd.mp4',
+        protocol: 'https',
+        ext: 'mp4',
+        vcodec: 'avc1',
+        acodec: 'mp4a',
+        width: 720,
+        height: 1280,
+      },
+      {
+        format_id: 'sd',
+        url: 'https://video.fbcdn.net/reel-sd.mp4',
+        protocol: 'https',
+        ext: 'mp4',
+        vcodec: 'avc1',
+        acodec: 'mp4a',
+      },
+    ],
+  };
+
+  assert.equal(selectStreams(info, 720)?.video.format_id, 'hd');
+  assert.equal(selectStreams(info, 360)?.video.format_id, 'sd');
+});
+
 test('ffmpeg: restringe protocolos, limita tamaño y filtra cabeceras', () => {
   const args = buildFfmpegArgs(
     {

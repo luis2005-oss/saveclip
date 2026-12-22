@@ -32,6 +32,7 @@ export interface BackendConfig {
 }
 
 export interface YtdlpFormat {
+  format_id?: string;
   url?: string;
   protocol?: string;
   has_drm?: boolean;

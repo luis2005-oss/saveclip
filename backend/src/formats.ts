@@ -34,7 +34,22 @@ const AUDIO_OUTPUTS = [
   { ext: 'm4a', mime: 'audio/mp4' },
 ] as const;
 
-export const snapHeight = (h: number) => STANDARD.find((s) => Math.abs(s - h) / s <= 0.1) ?? h;
+export const snapHeight = (h: number) =>
+  STANDARD.find((s) => Math.abs(s - h) / s <= 0.15) ?? h;
+
+function formatHeight(f: YtdlpFormat): number {
+  const w = f.width ?? 0;
+  const h = f.height ?? 0;
+  if (w > 0 && h > 0) return snapHeight(Math.min(w, h));
+  if (h > 0) return snapHeight(h);
+  if (f.vcodec && f.vcodec !== 'none') {
+    const note = `${f.format_id ?? ''} ${f.format_note ?? ''}`.toLowerCase();
+    if (/\bhd\b|high/.test(note)) return 720;
+    if (/\bsd\b|low|medium/.test(note)) return 360;
+    return 480;
+  }
+  return 0;
+}
 
 const usable = (f: YtdlpFormat): f is YtdlpFormat & { url: string } =>
   Boolean(f.url) &&
@@ -45,7 +60,7 @@ const usable = (f: YtdlpFormat): f is YtdlpFormat & { url: string } =>
 
 // yt-dlp usa 'none' cuando el códec NO existe y null/undefined cuando no lo sabe (Facebook, Instagram...).
 // Un formato con códec desconocido y altura es un archivo progresivo: se asume que trae audio.
-const hasVideo = (f: YtdlpFormat) => f.vcodec !== 'none' && (f.height ?? 0) > 0;
+const hasVideo = (f: YtdlpFormat) => f.vcodec !== 'none' && formatHeight(f) > 0;
 const hasAudio = (f: YtdlpFormat) => f.acodec !== 'none';
 const hasAudioCodec = (f: YtdlpFormat) => Boolean(f.acodec && f.acodec !== 'none');
 const isAudioOnly = (f: YtdlpFormat) =>
@@ -71,7 +86,7 @@ const sizeOf = (f: YtdlpFormat, duration?: number) =>
 /** Mejor opción para una altura: archivo con audio, o video + mejor audio por separado. */
 export function selectStreams(info: YtdlpInfo, height: number): StreamSelection | null {
   const formats = (info.formats ?? []).filter(usable);
-  const atHeight = formats.filter((f) => hasVideo(f) && snapHeight(f.height ?? 0) === height);
+  const atHeight = formats.filter((f) => hasVideo(f) && formatHeight(f) === height);
   if (atHeight.length === 0) return null;
 
   const byVideo = (a, b) => videoRank(a) - videoRank(b) || bitrate(b) - bitrate(a);
@@ -112,7 +127,7 @@ export function availableHeights(info: YtdlpInfo): number[] {
     (info.formats ?? [])
       .filter(usable)
       .filter(hasVideo)
-      .map((f) => snapHeight(f.height ?? 0)),
+      .map((f) => formatHeight(f)),
   );
   return [...set].filter((height) => AVAILABLE_VIDEO_HEIGHTS.has(height)).sort((a, b) => b - a);
 }
